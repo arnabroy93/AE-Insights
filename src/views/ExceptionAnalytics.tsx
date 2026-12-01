@@ -36,7 +36,7 @@ import { SourceRow, FilterParams, FilterOptions } from '../types';
 import { ProgramMultiSelect } from '../components/ProgramMultiSelect';
 import { RmMultiSelect } from '../components/RmMultiSelect';
 import { CenterMultiSelect } from '../components/CenterMultiSelect';
-import { getScopedFilterOptions, isCollegeModelProgram } from '../utils/filterHierarchy';
+import { getScopedFilterOptions } from '../utils/filterHierarchy';
 import { api } from '../api';
 
 interface ExceptionAnalyticsProps {
@@ -409,22 +409,22 @@ export const ExceptionAnalytics: React.FC<ExceptionAnalyticsProps> = ({
             </div>
           </div>
           <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold border border-slate-200">
-            =IF(Trained&lt;&gt;1, 0, IF(AND(Placed, Complete, Joining&gt;ActualEnd), IF(AND(ILT&ge;90%, Att&ge;MIN(ILT*50%,50%)),0,1), ...))
+            =IF(Trained&lt;&gt;1, 0, IF(AND(ILT&ge;90%, Att&ge;50%), 0, IF(OR(Rule2, Rule3), 0, 1)))
           </span>
         </div>
 
         {/* 3 Operational Exception Cohort Rules */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          {/* Rule 1: Running & Post-Batch Joining */}
+          {/* Rule 1: First Check (ILT >= 90% & Attendance >= 50%) */}
           <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-800 text-[11px]">1. Running / Joining &gt; Actual End</span>
-              <span className="text-[9px] font-mono bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold">ILT &ge; 90%</span>
+              <span className="font-bold text-slate-800 text-[11px]">1. First Check: Full Course Threshold</span>
+              <span className="text-[9px] font-mono bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold">ILT &ge; 90% &amp; Att &ge; 50%</span>
             </div>
             <p className="text-[11px] text-slate-600 leading-normal">
-              Compliant (<b>0</b>) if <b>ILT completion% &ge; 90%</b> AND <b>Beneficiary Attendance &ge; Min(ILT*50%, 50%)</b>, else <b className="text-rose-600">1</b>
+              Compliant (<b>0</b>) if <b>ILT Completion % &ge; 90%</b> AND <b>Beneficiary Class Attendance % &ge; 50%</b>; otherwise check <b>Rule 2</b> or <b>Rule 3</b> (else <b className="text-rose-600">1</b>)
             </p>
-            <div className="text-[10px] text-slate-400 font-mono">Student Status = &quot;Running&quot; OR (Placed &amp; Joining Date &gt; Actual End Date)</div>
+            <div className="text-[10px] text-slate-400 font-mono">Primary check for all Trained students before Rule 2 / Rule 3</div>
           </div>
 
           {/* Rule 2: CRD / Center Local */}
@@ -529,48 +529,23 @@ export const ExceptionAnalytics: React.FC<ExceptionAnalyticsProps> = ({
                   </button>
                 </span>
               )}
-              {currentProgramNames.filter((p) => !isCollegeModelProgram(p)).length > 0 && (() => {
-                const ownSelected = currentProgramNames.filter((p) => !isCollegeModelProgram(p));
-                const collegeSelected = currentProgramNames.filter((p) => isCollegeModelProgram(p));
-                return (
-                  <span className="inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                    <BookOpen className="w-3 h-3" />
-                    <span>
-                      {ownSelected.length === 1
-                        ? `Program (Own): ${ownSelected[0]}`
-                        : `Program (Own): ${ownSelected.length} selected`}
-                    </span>
-                    <button
-                      onClick={() => handleProgramsChange(collegeSelected)}
-                      className="ml-0.5 hover:text-emerald-950 cursor-pointer"
-                      title="Clear Program (Own) filter"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
+              {currentProgramNames.length > 0 && (
+                <span className="inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                  <BookOpen className="w-3 h-3" />
+                  <span>
+                    {currentProgramNames.length === 1
+                      ? `Program: ${currentProgramNames[0]}`
+                      : `Programs: ${currentProgramNames.length} selected`}
                   </span>
-                );
-              })()}
-              {currentProgramNames.filter((p) => isCollegeModelProgram(p)).length > 0 && (() => {
-                const ownSelected = currentProgramNames.filter((p) => !isCollegeModelProgram(p));
-                const collegeSelected = currentProgramNames.filter((p) => isCollegeModelProgram(p));
-                return (
-                  <span className="inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">
-                    <BookOpen className="w-3 h-3" />
-                    <span>
-                      {collegeSelected.length === 1
-                        ? `Program (College Model Only): ${collegeSelected[0]}`
-                        : `Program (College Model Only): ${collegeSelected.length} selected`}
-                    </span>
-                    <button
-                      onClick={() => handleProgramsChange(ownSelected)}
-                      className="ml-0.5 hover:text-indigo-950 cursor-pointer"
-                      title="Clear Program (College Model Only) filter"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </span>
-                );
-              })()}
+                  <button
+                    onClick={() => handleProgramsChange([])}
+                    className="ml-0.5 hover:text-emerald-950 cursor-pointer"
+                    title="Clear Program filter"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
               {currentStudentStatus !== 'ALL' && (
                 <span className="inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full font-semibold bg-violet-50 text-violet-800 border border-violet-200">
                   <UserCheck className="w-3 h-3" />

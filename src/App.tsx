@@ -23,6 +23,7 @@ import {
   X,
   CalendarDays,
   Activity,
+  Share2,
 } from 'lucide-react';
 import { Header } from './components/Header';
 import { GlobalFilterBar } from './components/GlobalFilterBar';
@@ -56,6 +57,7 @@ import { UploadHistoryView } from './views/UploadHistoryView';
 import { SettingsView } from './views/SettingsView';
 import { AdminPortalView } from './views/AdminPortalView';
 import { ChallengesView } from './views/ChallengesView';
+import { LinkedinProgressView } from './views/LinkedinProgressView';
 import { HiringConcernsView } from './views/HiringConcernsView';
 import { UserGuideView } from './views/UserGuideView';
 
@@ -106,7 +108,7 @@ export default function App() {
         );
       } else {
         setCurrentView((prev) =>
-          ['overview', 'trained', 'dropouts', 'exceptions', 'closure', 'running_batch_progress', 'closed_batch_progress', 'scheduling', 'hiring_concerns', 'attendance', 'placement', 'ai', 'reports', 'user_guide'].includes(prev)
+          ['overview', 'trained', 'dropouts', 'exceptions', 'closure', 'running_batch_progress', 'closed_batch_progress', 'scheduling', 'linkedin_progress', 'hiring_concerns', 'attendance', 'placement', 'ai', 'reports', 'user_guide'].includes(prev)
             ? prev
             : 'overview'
         );
@@ -384,6 +386,7 @@ export default function App() {
         { id: 'running_batch_progress', label: 'Running Batch Progress', icon: Activity, section: 'Core Dashboards' },
         { id: 'closed_batch_progress', label: 'Closed Batch Progress', icon: CheckSquare, section: 'Core Dashboards' },
         { id: 'scheduling', label: 'Class Conduction Adherence', icon: CalendarDays, section: 'Core Dashboards' },
+        { id: 'linkedin_progress', label: 'Linkedln Progress', icon: Share2, section: 'Core Dashboards' },
         { id: 'hiring_concerns', label: 'Hiring Concerns', icon: Briefcase, section: 'Core Dashboards' },
         { id: 'ai', label: 'AI Insights', icon: Sparkles, section: 'Intelligence & Reports' },
         { id: 'reports', label: 'Reports', icon: FileText, section: 'Intelligence & Reports' },
@@ -609,6 +612,10 @@ export default function App() {
               onFilterChange={setFilters}
               onRefresh={() => loadViewData(true)}
             />
+          )}
+
+          {currentView === 'linkedin_progress' && (
+            <LinkedinProgressView />
           )}
 
           {currentView === 'hiring_concerns' && (

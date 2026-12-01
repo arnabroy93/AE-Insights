@@ -284,15 +284,340 @@ async function proxyToTrainersAvailability(
   }
 }
 
+const LINKEDIN_PROGRESS_UPSTREAM =
+  'https://ais-pre-nwxcoeuko77t2o6g4z5bii-856160031754.asia-southeast1.run.app';
+let linkedinProgressGaesaCookie = '';
+
+interface CachedLinkedinReport {
+  rawJsonBuffer: Buffer;
+  gzippedBuffer: Buffer;
+  versionJson: string;
+  updatedAt: string;
+  fetchedAt: number;
+}
+
+let cachedLinkedinReport: CachedLinkedinReport | null = null;
+let linkedinReportFetchPromise: Promise<CachedLinkedinReport | null> | null = null;
+
+async function refreshLinkedinReportCache(force = false): Promise<CachedLinkedinReport | null> {
+  if (!force && cachedLinkedinReport && Date.now() - cachedLinkedinReport.fetchedAt < 30000) {
+    return cachedLinkedinReport;
+  }
+  if (linkedinReportFetchPromise) {
+    return linkedinReportFetchPromise;
+  }
+
+  linkedinReportFetchPromise = (async () => {
+    try {
+      const cookieParts = ['__SECURE-aistudio_auth_token=one_token_to_rule_them_all'];
+      if (linkedinProgressGaesaCookie) {
+        cookieParts.push(linkedinProgressGaesaCookie);
+      }
+      const headers: Record<string, string> = {
+        Cookie: cookieParts.join('; '),
+        Accept: 'application/json',
+        'User-Agent': 'Mozilla/5.0',
+      };
+
+      // Check lightweight version endpoint first if we already have a cached report
+      if (cachedLinkedinReport) {
+        try {
+          const verRes = await fetch(`${LINKEDIN_PROGRESS_UPSTREAM}/api/reports/version?_t=${Date.now()}`, {
+            headers,
+            redirect: 'follow',
+          });
+          if (verRes.ok) {
+            const verData: any = await verRes.json();
+            if (verData && verData.updatedAt && verData.updatedAt === cachedLinkedinReport.updatedAt) {
+              cachedLinkedinReport.fetchedAt = Date.now();
+              return cachedLinkedinReport;
+            }
+          }
+        } catch {}
+      }
+
+      let upstreamRes = await fetch(`${LINKEDIN_PROGRESS_UPSTREAM}/api/reports/rep_latest?_t=${Date.now()}`, {
+        headers,
+        redirect: 'follow',
+      });
+
+      const extractGaesa = (res: Response) => {
+        const list = typeof (res.headers as any).getSetCookie === 'function'
+          ? ((res.headers as any).getSetCookie() as string[])
+          : [res.headers.get('set-cookie') || ''];
+        for (const sc of list) {
+          const m = sc.match(/GAESA=[^;]+/);
+          if (m) return m[0];
+        }
+        return '';
+      };
+
+      const capturedGaesa = extractGaesa(upstreamRes);
+      if (capturedGaesa) {
+        linkedinProgressGaesaCookie = capturedGaesa;
+      }
+
+      // If Cloud Run returned __cookie_check.html on cold start, retry once with the captured GAESA cookie
+      const ct1 = upstreamRes.headers.get('content-type') || '';
+      if (upstreamRes.ok && (!ct1.includes('json') || upstreamRes.url.includes('__cookie_check')) && linkedinProgressGaesaCookie) {
+        headers.Cookie = ['__SECURE-aistudio_auth_token=one_token_to_rule_them_all', linkedinProgressGaesaCookie].join('; ');
+        upstreamRes = await fetch(`${LINKEDIN_PROGRESS_UPSTREAM}/api/reports/rep_latest?_t=${Date.now()}`, {
+          headers,
+          redirect: 'follow',
+        });
+        const captured2 = extractGaesa(upstreamRes);
+        if (captured2) linkedinProgressGaesaCookie = captured2;
+      }
+
+      const finalCt = upstreamRes.headers.get('content-type') || '';
+      if (!upstreamRes.ok || !finalCt.includes('json')) {
+        return cachedLinkedinReport;
+      }
+
+      const arrayBuffer = await upstreamRes.arrayBuffer();
+      const rawJsonBuffer = Buffer.from(arrayBuffer);
+
+      let updatedAt = new Date().toISOString();
+      let totalStudents = 33671;
+      let reportId = 'rep_latest';
+      try {
+        const headSnippet = rawJsonBuffer.subarray(0, 600).toString('utf8');
+        const updMatch = headSnippet.match(/"updatedAt"\s*:\s*"([^"]+)"/);
+        if (updMatch) updatedAt = updMatch[1];
+        const totMatch = headSnippet.match(/"totalStudents"\s*:\s*(\d+)/);
+        if (totMatch) totalStudents = Number(totMatch[1]);
+      } catch {}
+
+      const zlib = await import('zlib');
+      const gzippedBuffer = zlib.gzipSync(rawJsonBuffer, { level: 6 });
+      const versionJson = JSON.stringify({
+        ok: true,
+        reportId,
+        updatedAt,
+        totalStudents,
+      });
+
+      cachedLinkedinReport = {
+        rawJsonBuffer,
+        gzippedBuffer,
+        versionJson,
+        updatedAt,
+        fetchedAt: Date.now(),
+      };
+      console.log(
+        `[LinkedIn Progress Cache] Cached rep_latest (${Math.round(rawJsonBuffer.length / 1024)} KB raw -> ${Math.round(gzippedBuffer.length / 1024)} KB gzip, updatedAt=${updatedAt})`
+      );
+      return cachedLinkedinReport;
+    } catch (err: any) {
+      console.warn('[LinkedIn Progress Cache Refresh Warning]:', err?.message || err);
+      return cachedLinkedinReport;
+    } finally {
+      linkedinReportFetchPromise = null;
+    }
+  })();
+
+  return linkedinReportFetchPromise;
+}
+
+// Pre-warm LinkedIn Progress report cache on startup and keep it warm in the background
+setTimeout(() => {
+  refreshLinkedinReportCache(true).catch(() => {});
+}, 1500);
+setInterval(() => {
+  refreshLinkedinReportCache(false).catch(() => {});
+}, 45000);
+
+function sendCachedLinkedinReport(req: express.Request, res: express.Response, cached: CachedLinkedinReport, unwrapReport = false) {
+  res.status(200);
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+
+  if (!unwrapReport) {
+    const acceptEncoding = String(req.headers['accept-encoding'] || '');
+    if (acceptEncoding.includes('gzip')) {
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Content-Length', String(cached.gzippedBuffer.length));
+      return res.send(cached.gzippedBuffer);
+    }
+    res.setHeader('Content-Length', String(cached.rawJsonBuffer.length));
+    return res.send(cached.rawJsonBuffer);
+  }
+
+  // Fallback for /latest_report.json if requested directly
+  try {
+    const parsed = JSON.parse(cached.rawJsonBuffer.toString('utf8'));
+    return res.json(parsed.report || parsed);
+  } catch {
+    return res.send(cached.rawJsonBuffer);
+  }
+}
+
+async function proxyToLinkedinProgress(
+  req: express.Request,
+  res: express.Response,
+  upstreamPath: string
+) {
+  try {
+    const targetUrl = `${LINKEDIN_PROGRESS_UPSTREAM}${upstreamPath}`;
+    const cookieParts = ['__SECURE-aistudio_auth_token=one_token_to_rule_them_all'];
+    if (linkedinProgressGaesaCookie) {
+      cookieParts.push(linkedinProgressGaesaCookie);
+    }
+
+    const headers: Record<string, string> = {
+      Cookie: cookieParts.join('; '),
+      Accept: (req.headers['accept'] as string) || '*/*',
+      'User-Agent': (req.headers['user-agent'] as string) || 'Mozilla/5.0',
+    };
+
+    if (req.headers['content-type']) {
+      headers['Content-Type'] = req.headers['content-type'] as string;
+    }
+
+    let bodyBuffer: Buffer | undefined = undefined;
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      bodyBuffer = await readRawRequestBody(req);
+    }
+
+    let upstreamRes = await fetch(targetUrl, {
+      method: req.method,
+      headers,
+      body: bodyBuffer && bodyBuffer.length > 0 ? new Uint8Array(bodyBuffer) : undefined,
+      redirect: 'follow',
+    });
+
+    const extractGaesa = (res: Response) => {
+      const list = typeof (res.headers as any).getSetCookie === 'function'
+        ? ((res.headers as any).getSetCookie() as string[])
+        : [res.headers.get('set-cookie') || ''];
+      for (const sc of list) {
+        const m = sc.match(/GAESA=[^;]+/);
+        if (m) return m[0];
+      }
+      return '';
+    };
+
+    const gaesa1 = extractGaesa(upstreamRes);
+    if (gaesa1) {
+      linkedinProgressGaesaCookie = gaesa1;
+    }
+
+    if (upstreamRes.url.includes('__cookie_check') && linkedinProgressGaesaCookie) {
+      headers.Cookie = ['__SECURE-aistudio_auth_token=one_token_to_rule_them_all', linkedinProgressGaesaCookie].join('; ');
+      upstreamRes = await fetch(targetUrl, {
+        method: req.method,
+        headers,
+        body: bodyBuffer && bodyBuffer.length > 0 ? new Uint8Array(bodyBuffer) : undefined,
+        redirect: 'follow',
+      });
+      const gaesa2 = extractGaesa(upstreamRes);
+      if (gaesa2) linkedinProgressGaesaCookie = gaesa2;
+    }
+
+    const contentType = upstreamRes.headers.get('content-type') || 'application/octet-stream';
+    res.status(upstreamRes.status);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'no-cache');
+
+    if (contentType.includes('text/html')) {
+      let html = await upstreamRes.text();
+      html = html
+        .replace(/<script[^>]*src="\/_aistudio-iframe\.js[^"]*"[^>]*><\/script>/gi, '')
+        .replace(/(src|href)="\/assets\//g, '$1="/linkedin-progress-embed/assets/')
+        .replace(/(src|href)="\/favicon\.svg"/g, '$1="/linkedin-progress-embed/favicon.svg"');
+      return res.send(html);
+    }
+
+    if (
+      contentType.includes('javascript') ||
+      upstreamPath.endsWith('.js')
+    ) {
+      let js = await upstreamRes.text();
+      // Increase tight 2500ms AbortController timeout on /api/reports/${e} to 30000ms so large 33MB report never aborts
+      js = js
+        .replace('t(`/api/reports/${e}?_t=${Date.now()}`,2500)', 't(`/api/reports/${e}?_t=${Date.now()}`,30000)')
+        .replace('i=2500)=>{', 'i=30000)=>{');
+      return res.send(js);
+    }
+
+    const arrayBuffer = await upstreamRes.arrayBuffer();
+    return res.send(Buffer.from(arrayBuffer));
+  } catch (err: any) {
+    console.error('[LinkedIn Progress Proxy Error]:', err);
+    return res.status(502).json({
+      error: 'Failed to proxy LinkedIn Progress service',
+      details: err?.message || String(err),
+    });
+  }
+}
+
 app.use('/trainers-availability-embed', async (req, res) => {
   const subPath = req.url || '/?view=1';
   const normalizedPath = subPath.startsWith('/') ? subPath : `/${subPath}`;
   await proxyToTrainersAvailability(req, res, normalizedPath);
 });
 
+app.use('/linkedin-progress-embed', async (req, res) => {
+  const subPath = req.url && req.url !== '/' ? req.url : '/?mode=viewer&report=rep_latest';
+  const normalizedPath = subPath.startsWith('/') ? subPath : `/${subPath}`;
+  if (normalizedPath.startsWith('/latest_report.json')) {
+    const cached = cachedLinkedinReport || (await refreshLinkedinReportCache(false));
+    if (cached) {
+      return sendCachedLinkedinReport(req, res, cached, true);
+    }
+  }
+  await proxyToLinkedinProgress(req, res, normalizedPath);
+});
+
+app.get('/latest_report.json', async (req, res) => {
+  const cached = cachedLinkedinReport || (await refreshLinkedinReportCache(false));
+  if (cached) {
+    return sendCachedLinkedinReport(req, res, cached, true);
+  }
+  await proxyToLinkedinProgress(req, res, `/latest_report.json${req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''}`);
+});
+
+app.use('/api/reports', async (req, res) => {
+  const subUrl = req.url || '';
+  if (req.method === 'GET') {
+    if (subUrl.startsWith('/version')) {
+      const cached = cachedLinkedinReport || (await refreshLinkedinReportCache(false));
+      if (cached) {
+        // Trigger background freshness check without blocking response
+        refreshLinkedinReportCache(false).catch(() => {});
+        res.status(200).setHeader('Content-Type', 'application/json');
+        return res.send(cached.versionJson);
+      }
+    } else if (
+      subUrl.startsWith('/rep_latest') ||
+      subUrl.startsWith('/latest')
+    ) {
+      const cached = cachedLinkedinReport || (await refreshLinkedinReportCache(false));
+      if (cached) {
+        refreshLinkedinReportCache(false).catch(() => {});
+        return sendCachedLinkedinReport(req, res, cached, false);
+      }
+    }
+  }
+  const upstreamPath = `/api/reports${subUrl}`;
+  await proxyToLinkedinProgress(req, res, upstreamPath);
+});
+
 app.use('/api/mysql', async (req, res) => {
   const upstreamPath = `/api/mysql${req.url || ''}`;
-  await proxyToTrainersAvailability(req, res, upstreamPath);
+  const referer = String(req.headers['referer'] || '');
+  if (referer.includes('/linkedin-progress-embed')) {
+    // Fast-skip /api/mysql/fetch and /api/mysql/sync for viewer embed so the app immediately loads the pre-cached /api/reports/rep_latest dataset
+    if (req.url?.startsWith('/fetch')) {
+      return res.status(200).json({ ok: false, skippedForFastReportLoad: true });
+    }
+    if (req.url?.startsWith('/sync')) {
+      return res.status(200).json({ ok: true });
+    }
+    await proxyToLinkedinProgress(req, res, upstreamPath);
+  } else {
+    await proxyToTrainersAvailability(req, res, upstreamPath);
+  }
 });
 
 app.use(express.json({ limit: '100mb' }));
@@ -1618,8 +1943,14 @@ async function startServer() {
     }
   }
 
-  // Serve static files from dist directory
-  app.use(express.static(path.join(__dirname, 'dist')));
+  // Serve static files from dist directory (disable caching for index.html so updated bundles load immediately)
+  app.use(express.static(path.join(__dirname, 'dist'), {
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('index.html')) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      }
+    },
+  }));
 
   app.get('*', async (req, res, next) => {
     if (req.originalUrl.startsWith('/api')) {
@@ -1632,7 +1963,7 @@ async function startServer() {
         if (fs.existsSync(rootIndexPath)) {
           let template = fs.readFileSync(rootIndexPath, 'utf-8');
           template = await vite.transformIndexHtml(req.originalUrl, template);
-          return res.status(200).set({ 'Content-Type': 'text/html' }).end(template);
+          return res.status(200).set({ 'Content-Type': 'text/html', 'Cache-Control': 'no-cache, no-store, must-revalidate' }).end(template);
         }
       } catch (e: any) {
         if (vite.ssrFixStacktrace) vite.ssrFixStacktrace(e);
@@ -1641,6 +1972,7 @@ async function startServer() {
     }
 
     if (fs.existsSync(distIndexPath)) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       return res.sendFile(distIndexPath);
     }
 
