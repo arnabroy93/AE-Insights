@@ -3,6 +3,8 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { createRequire } from 'module';
+import { fileURLToPath } from 'url';
 import * as XLSX from 'xlsx';
 import type {
   SourceRow,
@@ -48,6 +50,33 @@ export function bumpSqliteDataVersion(): void {
   sqliteDataVersion++;
 }
 
+const IS_VERCEL_RUNTIME = Boolean(process.env.VERCEL);
+const __dbFilename = fileURLToPath(import.meta.url);
+const __dbDirname = path.dirname(__dbFilename);
+const requireFromDb = createRequire(import.meta.url);
+
+function resolveSqlWasmBinary(): ArrayBuffer | undefined {
+  const candidates: string[] = [];
+  try {
+    candidates.push(requireFromDb.resolve('sql.js/dist/sql-wasm.wasm'));
+  } catch {}
+  candidates.push(
+    path.join(process.cwd(), 'node_modules', 'sql.js', 'dist', 'sql-wasm.wasm'),
+    path.join(__dbDirname, '..', 'node_modules', 'sql.js', 'dist', 'sql-wasm.wasm'),
+    path.join(__dbDirname, 'sql-wasm.wasm'),
+    path.join(process.cwd(), 'api', 'sql-wasm.wasm')
+  );
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) {
+        const buf = fs.readFileSync(candidate);
+        return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+      }
+    } catch {}
+  }
+  return undefined;
+}
+
 export function saveDbToDisk(immediate = false) {
   sqliteDataVersion++;
   if (!dbInstance) return;
@@ -63,7 +92,7 @@ export function saveDbToDisk(immediate = false) {
     }
   };
 
-  if (immediate) {
+  if (immediate || IS_VERCEL_RUNTIME) {
     if (saveDbTimer) {
       clearTimeout(saveDbTimer);
       saveDbTimer = null;
@@ -427,8 +456,12 @@ export async function ensureMysqlSyncedWithSqlite(db?: Database, force = false):
 export async function getDb(): Promise<Database> {
   if (dbInstance) {
     if (getActiveEngine() === 'mysql' || process.env.MYSQL_HOST) {
-      // Trigger non-blocking background freshness check so API requests never stall
-      ensureMysqlSyncedWithSqlite(dbInstance, false).catch(() => {});
+      if (IS_VERCEL_RUNTIME) {
+        await ensureMysqlSyncedWithSqlite(dbInstance, false).catch(() => {});
+      } else {
+        // Trigger non-blocking background freshness check so API requests never stall
+        ensureMysqlSyncedWithSqlite(dbInstance, false).catch(() => {});
+      }
     }
     return dbInstance;
   }
@@ -444,7 +477,8 @@ export async function getDb(): Promise<Database> {
         fs.unlinkSync(legacyWorkspaceDbPath);
       }
     } catch {}
-    const SQL = await initSqlJs();
+    const wasmBinary = resolveSqlWasmBinary();
+    const SQL = await initSqlJs(wasmBinary ? { wasmBinary } : undefined);
     let db: Database;
     if (fs.existsSync(DB_FILE_PATH)) {
       try {

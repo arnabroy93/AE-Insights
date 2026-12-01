@@ -81,6 +81,7 @@ dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const IS_VERCEL = Boolean(process.env.VERCEL);
 
 const app = express();
 
@@ -122,8 +123,12 @@ app.get(['/health', '/api/health'], (_req, res) => {
 const DIYA_REPORT_FILENAME = 'AE_INSIGHT_Diya_Only_RM_Analysis_01_25_Nov_2026.pdf';
 function resolveDiyaReportPath(): string | null {
   const candidates = [
+    path.join(process.cwd(), 'public', 'downloads', DIYA_REPORT_FILENAME),
+    path.join(process.cwd(), 'dist', 'downloads', DIYA_REPORT_FILENAME),
     path.join(__dirname, 'public', 'downloads', DIYA_REPORT_FILENAME),
     path.join(__dirname, 'dist', 'downloads', DIYA_REPORT_FILENAME),
+    path.join(__dirname, '..', 'public', 'downloads', DIYA_REPORT_FILENAME),
+    path.join(__dirname, '..', 'dist', 'downloads', DIYA_REPORT_FILENAME),
   ];
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) return candidate;
@@ -419,13 +424,15 @@ async function refreshLinkedinReportCache(force = false): Promise<CachedLinkedin
   return linkedinReportFetchPromise;
 }
 
-// Pre-warm LinkedIn Progress report cache on startup and keep it warm in the background
-setTimeout(() => {
-  refreshLinkedinReportCache(true).catch(() => {});
-}, 1500);
-setInterval(() => {
-  refreshLinkedinReportCache(false).catch(() => {});
-}, 45000);
+// Pre-warm LinkedIn Progress report cache on startup in long-lived server mode (skip timers on Vercel serverless)
+if (!IS_VERCEL) {
+  setTimeout(() => {
+    refreshLinkedinReportCache(true).catch(() => {});
+  }, 1500);
+  setInterval(() => {
+    refreshLinkedinReportCache(false).catch(() => {});
+  }, 45000);
+}
 
 function sendCachedLinkedinReport(req: express.Request, res: express.Response, cached: CachedLinkedinReport, unwrapReport = false) {
   res.status(200);
@@ -1768,8 +1775,13 @@ app.post('/api/database/sync-from-mysql', async (req, res) => {
 // Get MySQL schema DDL SQL code
 app.get('/api/database/schema', (req, res) => {
   try {
-    const schemaPath = path.join(process.cwd(), 'mysql_schema.sql');
-    if (fs.existsSync(schemaPath)) {
+    const schemaCandidates = [
+      path.join(process.cwd(), 'mysql_schema.sql'),
+      path.join(__dirname, 'mysql_schema.sql'),
+      path.join(__dirname, '..', 'mysql_schema.sql'),
+    ];
+    const schemaPath = schemaCandidates.find((p) => fs.existsSync(p));
+    if (schemaPath) {
       const sql = fs.readFileSync(schemaPath, 'utf-8');
       res.json({ schema: sql });
     } else {
@@ -1932,7 +1944,8 @@ async function startServer() {
 
   if (useViteDev) {
     try {
-      const { createServer: createViteServer } = await import('vite');
+      const viteModuleName = 'vite';
+      const { createServer: createViteServer } = await import(/* @vite-ignore */ viteModuleName);
       vite = await createViteServer({
         server: { middlewareMode: true },
         appType: 'spa',
@@ -1988,6 +2001,11 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-});
+if (!IS_VERCEL) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+  });
+}
+
+export { app };
+export default app;

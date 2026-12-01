@@ -1,0 +1,35 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/index.ts": {
+      "maxDuration": 60,
+      "memory": 1024,
+      "includeFiles": "{server/**,node_modules/sql.js/dist/**,mysql_schema.sql,public/downloads/**}"
+    }
+  },
+  "headers": [
+    {
+      "source": "/index.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index" },
+    { "source": "/health", "destination": "/api/index" },
+    { "source": "/linkedin-progress-embed", "destination": "/api/index" },
+    { "source": "/linkedin-progress-embed/(.*)", "destination": "/api/index" },
+    { "source": "/trainers-availability-embed", "destination": "/api/index" },
+    { "source": "/trainers-availability-embed/(.*)", "destination": "/api/index" },
+    { "source": "/latest_report.json", "destination": "/api/index" },
+    { "source": "/download-report/(.*)", "destination": "/api/index" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}
