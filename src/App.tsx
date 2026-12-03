@@ -104,11 +104,11 @@ export default function App() {
       if (isAdmin) {
         setCurrentRole('Admin');
         setCurrentView((prev) =>
-          ['explorer', 'upload', 'challenges', 'quality', 'history', 'settings', 'user_guide'].includes(prev) ? prev : 'explorer'
+          ['explorer', 'upload', 'hiring_concerns', 'challenges', 'quality', 'history', 'settings', 'user_guide'].includes(prev) ? prev : 'explorer'
         );
       } else {
         setCurrentView((prev) =>
-          ['overview', 'trained', 'dropouts', 'exceptions', 'closure', 'running_batch_progress', 'closed_batch_progress', 'scheduling', 'linkedin_progress', 'hiring_concerns', 'attendance', 'placement', 'ai', 'reports', 'user_guide'].includes(prev)
+          ['overview', 'trained', 'dropouts', 'exceptions', 'closure', 'running_batch_progress', 'closed_batch_progress', 'scheduling', 'linkedin_progress', 'attendance', 'placement', 'ai', 'reports', 'user_guide'].includes(prev)
             ? prev
             : 'overview'
         );
@@ -371,6 +371,7 @@ export default function App() {
     ? [
         { id: 'explorer', label: 'Data Explorer', icon: Table, section: 'Data & Tools' },
         { id: 'upload', label: 'Upload Center', icon: Upload, section: 'Data & Tools' },
+        { id: 'hiring_concerns', label: 'Hiring Concerns', icon: Briefcase, section: 'Data & Tools' },
         { id: 'challenges', label: 'Challenges & Impact', icon: FileText, section: 'Data & Tools' },
         { id: 'quality', label: 'Data Quality', icon: ShieldCheck, section: 'Governance' },
         { id: 'history', label: 'Upload History', icon: History, section: 'Governance' },
@@ -387,7 +388,6 @@ export default function App() {
         { id: 'closed_batch_progress', label: 'Closed Batch Progress', icon: CheckSquare, section: 'Core Dashboards' },
         { id: 'scheduling', label: 'Class Conduction Adherence', icon: CalendarDays, section: 'Core Dashboards' },
         { id: 'linkedin_progress', label: 'Linkedln Progress', icon: Share2, section: 'Core Dashboards' },
-        { id: 'hiring_concerns', label: 'Hiring Concerns', icon: Briefcase, section: 'Core Dashboards' },
         { id: 'ai', label: 'AI Insights', icon: Sparkles, section: 'Intelligence & Reports' },
         { id: 'reports', label: 'Reports', icon: FileText, section: 'Intelligence & Reports' },
         { id: 'user_guide', label: 'User Guide (PDF)', icon: BookOpen, section: 'Intelligence & Reports' },
