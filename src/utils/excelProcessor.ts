@@ -201,6 +201,17 @@ export function evaluateStudentExceptionLogic(row: {
     finalExamMarks >= 50
   ) ? 1 : 0;
 
+  // Special Case (1) check: If a student is counted under Special Case (1), do not count under Total Exception
+  const specialCaseStr = String(row.special_case ?? '').trim().toLowerCase();
+  const isSpecialCase =
+    specialCaseStr === '1' ||
+    specialCaseStr === 'special' ||
+    specialCaseStr === 'special_case' ||
+    row.special_case === 1;
+  if (isSpecialCase) {
+    return { isException: 0, isTrained, reason: 'Exempt: Student is counted under Special Case (1) (Exception Count = 0)' };
+  }
+
   // Special Approval check: If status = "Special Approval" or "Approved Exception", exception count becomes zero
   if (
     validationStatus.includes('special approval') ||

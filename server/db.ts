@@ -1119,7 +1119,7 @@ export function buildFilterWhere(filters: FilterParams, options?: { restrictDeep
     }
   }
   if (filters.hasException === true) {
-    clauses.push("incomplete_attendance_exception = 1 AND LOWER(TRIM(COALESCE(validation_status, ''))) NOT LIKE '%special approval%' AND LOWER(TRIM(COALESCE(validation_status, ''))) NOT LIKE '%special approved%'");
+    clauses.push("incomplete_attendance_exception = 1 AND (special_case IS NULL OR (TRIM(COALESCE(special_case, '')) != '1' AND special_case != 1)) AND LOWER(TRIM(COALESCE(validation_status, ''))) NOT LIKE '%special approval%' AND LOWER(TRIM(COALESCE(validation_status, ''))) NOT LIKE '%special approved%'");
   }
   if (filters.specialCase && filters.specialCase !== 'ALL') {
     const sc = String(filters.specialCase).trim().toLowerCase();
@@ -1378,7 +1378,7 @@ export async function getExecutiveAnalytics(filters: FilterParams = {}) {
       COUNT(DISTINCT CASE WHEN LOWER(batch_status) = 'hold' THEN batch_code END) as hold_batches,
       COUNT(CASE WHEN LOWER(enrollment_status) = 'dropped out' THEN 1 END) as total_dropouts,
       COUNT(CASE WHEN LOWER(TRIM(COALESCE(batch_status, ''))) IN ('complete', 'completed', 'running') AND LOWER(TRIM(COALESCE(enrollment_status, ''))) = 'enrolled' AND final_exam_marks IS NOT NULL AND CAST(final_exam_marks AS REAL) >= 50 THEN 1 END) as total_trained,
-      COUNT(CASE WHEN incomplete_attendance_exception = 1 AND LOWER(TRIM(COALESCE(validation_status, ''))) NOT LIKE '%special approval%' AND LOWER(TRIM(COALESCE(validation_status, ''))) NOT LIKE '%special approved%' THEN 1 END) as total_exceptions,
+      COUNT(CASE WHEN incomplete_attendance_exception = 1 AND (special_case IS NULL OR (TRIM(COALESCE(special_case, '')) != '1' AND special_case != 1)) AND LOWER(TRIM(COALESCE(validation_status, ''))) NOT LIKE '%special approval%' AND LOWER(TRIM(COALESCE(validation_status, ''))) NOT LIKE '%special approved%' THEN 1 END) as total_exceptions,
       COUNT(DISTINCT CASE WHEN (batch_validation_status = 'Fully Validated' OR batch_validation_status = 'Partially Validated') THEN batch_code END) as validated_batches_count,
       COUNT(CASE WHEN (validation_status = 'Validated' OR validation_status = 'ReValidated') THEN 1 END) as validated_students_count,
       COUNT(CASE WHEN validation_status IS NOT NULL AND validation_status != 'Not Available' AND validation_status != '' THEN 1 END) as students_with_validation_status
@@ -2072,7 +2072,7 @@ export async function getExceptionAnalytics(filters: FilterParams = {}) {
 
 
 
-  const activeExceptionFilter = `incomplete_attendance_exception = 1 AND LOWER(TRIM(COALESCE(validation_status, ''))) NOT LIKE '%special approval%' AND LOWER(TRIM(COALESCE(validation_status, ''))) NOT LIKE '%special approved%'`;
+  const activeExceptionFilter = `incomplete_attendance_exception = 1 AND (special_case IS NULL OR (TRIM(COALESCE(special_case, '')) != '1' AND special_case != 1)) AND LOWER(TRIM(COALESCE(validation_status, ''))) NOT LIKE '%special approval%' AND LOWER(TRIM(COALESCE(validation_status, ''))) NOT LIKE '%special approved%'`;
 
   const kpiStmt = db.prepare(`
     SELECT
@@ -4280,6 +4280,17 @@ export function evaluateStudentExceptionLogic(row: {
     !isNaN(finalExamMarks) &&
     finalExamMarks >= 50
   ) ? 1 : 0;
+
+  // Special Case (1) check: If a student is counted under Special Case (1), do not count under Total Exception
+  const specialCaseStr = String(row.special_case ?? '').trim().toLowerCase();
+  const isSpecialCase =
+    specialCaseStr === '1' ||
+    specialCaseStr === 'special' ||
+    specialCaseStr === 'special_case' ||
+    row.special_case === 1;
+  if (isSpecialCase) {
+    return { isException: 0, isTrained, reason: 'Exempt: Student is counted under Special Case (1) (Exception Count = 0)' };
+  }
 
   // Special Approval check: If status = "Special Approval" or "Approved Exception", exception count becomes zero
   if (

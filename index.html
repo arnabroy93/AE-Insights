@@ -3,6 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function () {
+        try {
+          var h = (window.location.hostname || '').toLowerCase();
+          if (h === 'ais-pre-z55n4nvmoooi4jjvwppffi-259123101081.asia-southeast1.run.app' || h.indexOf('ais-pre-') === 0) {
+            var dest = 'https://aeinsight-374847035162.asia-southeast1.run.app' + window.location.pathname + window.location.search + window.location.hash;
+            if (window.top && window.top !== window.self) {
+              try { window.top.location.replace(dest); return; } catch (e) {}
+            }
+            window.location.replace(dest);
+          }
+        } catch (e) {}
+      })();
+    </script>
     <title>AE INSIGHT | Academic Excellence Intelligence & Insights Platform</title>
     <meta name="description" content="AE INSIGHT - Enterprise Academic Excellence analytics platform for Anudip Foundation. Turning academic data into actionable insights." />
     <meta property="og:title" content="AE INSIGHT | Academic Excellence Intelligence & Insights Platform" />

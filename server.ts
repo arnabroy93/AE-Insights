@@ -119,6 +119,27 @@ app.get(['/health', '/api/health'], (_req, res) => {
   res.status(200).json({ status: 'ok', port: PORT, timestamp: Date.now() });
 });
 
+const AIS_PRE_REDIRECT_TARGET = 'https://aeinsight-374847035162.asia-southeast1.run.app';
+app.use((req, res, next) => {
+  if (req.path === '/health' || req.path === '/api/health') {
+    return next();
+  }
+  const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  const isPreService =
+    reqHost.includes('ais-pre-z55n4nvmoooi4jjvwppffi') ||
+    reqHost.startsWith('ais-pre-') ||
+    (Boolean(process.env.K_SERVICE && process.env.K_SERVICE.startsWith('ais-pre')) && !reqHost.includes('aeinsight'));
+
+  if (isPreService) {
+    const targetUrl = `${AIS_PRE_REDIRECT_TARGET}${req.originalUrl || '/'}`;
+    return res.redirect(302, targetUrl);
+  }
+  return next();
+});
+
 // Direct forced-attachment download routes for standalone generated PDF report (not linked in portal UI)
 const DIYA_REPORT_FILENAME = 'AE_INSIGHT_Diya_Only_RM_Analysis_01_25_Nov_2026.pdf';
 function resolveDiyaReportPath(): string | null {
