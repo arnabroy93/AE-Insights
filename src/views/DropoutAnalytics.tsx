@@ -260,19 +260,28 @@ export const DropoutAnalytics: React.FC<DropoutAnalyticsProps> = ({
   // Ensure all breakdowns are sorted from highest to lowest based on dropout %
   const raw_by_rm = consolidateUpvanDharClient(by_rm || [], currentProgramType);
   const sorted_by_rm = [...raw_by_rm]
-    .map((r: any) => ({
-      ...r,
-      name: r.name || r.rm_sh_zh || 'Unknown',
-      students: Number(r.students) || 0,
-      initial_dropout_rate: Number(r.initial_dropout_rate) || 0,
-      regular_dropout_rate: Number(r.regular_dropout_rate) || 0,
-      total_dropout_rate: Number(((Number(r.initial_dropout_rate) || 0) + (Number(r.regular_dropout_rate) || 0)).toFixed(2)),
-      initial_dropouts: Number(r.initial_dropouts) || 0,
-      regular_dropouts: Number(r.regular_dropouts) || 0,
-      total_dropouts: (Number(r.initial_dropouts) || 0) + (Number(r.regular_dropouts) || 0),
-      dropout_rate: Number(r.dropout_rate) || 0,
-      dropouts: Number(r.dropouts) || 0,
-    }))
+    .map((r: any) => {
+      const students = Number(r.students) || 0;
+      const initDropouts = Number(r.initial_dropouts) || 0;
+      const regDropouts = Number(r.regular_dropouts) || 0;
+      const dropouts = r.dropouts !== undefined ? Number(r.dropouts) || 0 : initDropouts + regDropouts;
+      const initRate = students > 0 ? Number(((initDropouts / students) * 100).toFixed(2)) : (Number(r.initial_dropout_rate) || 0);
+      const regRate = students > 0 ? Number(((regDropouts / students) * 100).toFixed(2)) : (Number(r.regular_dropout_rate) || 0);
+      const exactTotalRate = students > 0 ? Number(((dropouts / students) * 100).toFixed(2)) : (Number(r.dropout_rate) || 0);
+      return {
+        ...r,
+        name: r.name || r.rm_sh_zh || 'Unknown',
+        students,
+        initial_dropout_rate: initRate,
+        regular_dropout_rate: regRate,
+        total_dropout_rate: exactTotalRate,
+        initial_dropouts: initDropouts,
+        regular_dropouts: regDropouts,
+        total_dropouts: dropouts,
+        dropout_rate: students > 0 ? Number(((dropouts / students) * 100).toFixed(1)) : (Number(r.dropout_rate) || 0),
+        dropouts,
+      };
+    })
     .sort((a: any, b: any) => (Number(b.dropout_rate) || 0) - (Number(a.dropout_rate) || 0) || (Number(b.dropouts) || 0) - (Number(a.dropouts) || 0));
 
   const renderRmTooltip = ({ active, payload, label }: any) => {

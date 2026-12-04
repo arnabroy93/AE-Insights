@@ -51,11 +51,22 @@ export function consolidateUpvanDharClient(byRmList: any[], _programType?: strin
     }
   }
 
-  // 1. Dropout rates: keep additive merge (Initial 20.6%, Regular 14.1%, Total 34.7%)
-  if (kp.initial_dropout_rate != null || kp.regular_dropout_rate != null) {
-    const totalRate = Number(((Number(kp.initial_dropout_rate) || 0) + (Number(kp.regular_dropout_rate) || 0)).toFixed(1));
-    kp.total_dropout_rate = totalRate;
-    kp.dropout_rate = totalRate;
+  // 1. Dropout rates: recalculate from merged headcounts (avoid summing two RM percentages together)
+  if (kp.students !== undefined && (kp.dropouts !== undefined || kp.initial_dropouts !== undefined || kp.regular_dropouts !== undefined)) {
+    const st = Number(kp.students) || 0;
+    const initDp = Number(kp.initial_dropouts) || 0;
+    const regDp = Number(kp.regular_dropouts) || 0;
+    const totDp = kp.dropouts !== undefined ? Number(kp.dropouts) || 0 : initDp + regDp;
+    if (kp.initial_dropout_rate !== undefined) {
+      kp.initial_dropout_rate = st > 0 ? Number(((initDp / st) * 100).toFixed(1)) : 0;
+    }
+    if (kp.regular_dropout_rate !== undefined) {
+      kp.regular_dropout_rate = st > 0 ? Number(((regDp / st) * 100).toFixed(1)) : 0;
+    }
+    if (kp.dropout_rate !== undefined) {
+      kp.dropout_rate = st > 0 ? Number(((totDp / st) * 100).toFixed(1)) : 0;
+    }
+    kp.total_dropout_rate = st > 0 ? Number(((totDp / st) * 100).toFixed(2)) : 0;
   }
   if (kp.trained_rate !== undefined && kp.students !== undefined && kp.trained_students !== undefined) {
     kp.trained_rate = kp.students > 0 ? Number(((kp.trained_students / kp.students) * 100).toFixed(1)) : 0;
