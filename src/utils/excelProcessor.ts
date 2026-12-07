@@ -151,9 +151,9 @@ export function parsePercentageClient(val: any): number | null {
  * Anudip Exception Formula Logic:
  * =If(Trained Count<>1, 0,
  *   If(And(Student Status="Placed", Batch Status="Complete", Joining Date > Batch Actual End Date),
- *     If(And(ILT completion%>=90%, Beneficiary Class Attendance %>=Min(ILT completion%*50%,50%)), 0, 1),
+ *     If(And(ILT completion%>=90%, Beneficiary Class Attendance %>=45%), 0, 1),
  *     If(Or(
- *       And(Student Status="Running", ILT completion%>=90%, Beneficiary Class Attendance %>=Min(ILT completion%*50%,50%)),
+ *       And(Student Status="Running", ILT completion%>=90%, Beneficiary Class Attendance %>=45%),
  *       And(Placement Type="Placed By Anudip Crd", ILT_as_on_Joining_Date>=70%, Beneficiary Class Attendance %>=Min(ILT_as_on_Joining_Date*50%,50%)),
  *       And(Placement Type="Placed By Anudip Center/Local", ILT_as_on_Joining_Date>=70%, Beneficiary Class Attendance %>=Min(ILT_as_on_Joining_Date*50%,50%)),
  *       And(Placement Type="Self Placed", ILT_as_on_Joining_Date>=50%, Beneficiary Class Attendance %>=Min(ILT_as_on_Joining_Date*50%,50%)),
@@ -260,12 +260,12 @@ export function evaluateStudentExceptionLogic(row: {
   const EPS = 1e-9;
   const minRequiredAttendanceJoining = iltJoiningPct !== null ? Math.min(iltJoiningPct * 0.5, 0.50) : 0;
 
-  // Rule 1 (First Check): If ILT Completion % >= 90% AND Beneficiary Class Attendance % >= 50% -> Exception = 0
-  if (iltPct + EPS >= 0.90 && attendancePct + EPS >= 0.50) {
+  // Rule 1 (First Check): If ILT Completion % >= 90% AND Beneficiary Class Attendance % >= 45% -> Exception = 0
+  if (iltPct + EPS >= 0.90 && attendancePct + EPS >= 0.45) {
     return {
       isException: 0,
       isTrained: 1,
-      reason: 'Compliant (Rule 1): Meets ILT completion% >= 90% and Beneficiary Class Attendance% >= 50%'
+      reason: 'Compliant (Rule 1): Meets ILT completion% >= 90% and Beneficiary Class Attendance% >= 45%'
     };
   }
 
@@ -292,7 +292,7 @@ export function evaluateStudentExceptionLogic(row: {
     return {
       isException: 1,
       isTrained: 1,
-      reason: 'Exception: Running student fails Rule 1 (ILT completion% >= 90% and Beneficiary Class Attendance% >= 50%)'
+      reason: 'Exception: Running student fails Rule 1 (ILT completion% >= 90% and Beneficiary Class Attendance% >= 45%)'
     };
   }
 
@@ -300,14 +300,14 @@ export function evaluateStudentExceptionLogic(row: {
     return {
       isException: 1,
       isTrained: 1,
-      reason: `Exception: ${placementRaw} fails Rule 1 (ILT >= 90% & Attendance >= 50%) and Rule 2 (ILT_as_on_Joining_Date >= 70% & Attendance >= Min(ILT_as_on_Joining_Date*50%, 50%))`
+      reason: `Exception: ${placementRaw} fails Rule 1 (ILT >= 90% & Attendance >= 45%) and Rule 2 (ILT_as_on_Joining_Date >= 70% & Attendance >= Min(ILT_as_on_Joining_Date*50%, 50%))`
     };
   }
 
   return {
     isException: 1,
     isTrained: 1,
-    reason: `Exception: ${placementRaw || 'Placed'} fails Rule 1 (ILT >= 90% & Attendance >= 50%) and Rule 3 (ILT_as_on_Joining_Date >= 50% & Attendance >= Min(ILT_as_on_Joining_Date*50%, 50%))`
+    reason: `Exception: ${placementRaw || 'Placed'} fails Rule 1 (ILT >= 90% & Attendance >= 45%) and Rule 3 (ILT_as_on_Joining_Date >= 50% & Attendance >= Min(ILT_as_on_Joining_Date*50%, 50%))`
   };
 }
 

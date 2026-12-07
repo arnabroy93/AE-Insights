@@ -94,6 +94,7 @@ export const ExceptionAnalytics: React.FC<ExceptionAnalyticsProps> = ({
   const [programMetric, setProgramMetric] = useState<'rate' | 'volume'>('rate');
   const [fullscreenChart, setFullscreenChart] = useState<'rm' | 'center' | 'program' | 'trainer' | null>(null);
   const [exportingChart, setExportingChart] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const handleGlobalMetricChange = (metric: 'rate' | 'volume') => {
     setBreakdownMetric(metric);
@@ -108,6 +109,7 @@ export const ExceptionAnalytics: React.FC<ExceptionAnalyticsProps> = ({
     chartSummary: any[]
   ) => {
     try {
+      setExportError(null);
       setExportingChart(chartType);
       await api.exportChartRawExcel({
         module: 'exception',
@@ -116,8 +118,8 @@ export const ExceptionAnalytics: React.FC<ExceptionAnalyticsProps> = ({
         filters: filters || {},
         chartSummary,
       });
-    } catch (err) {
-      console.error('Failed to export Exception chart raw data:', err);
+    } catch (err: any) {
+      setExportError(err?.message || 'Failed to export chart raw data to Excel');
     } finally {
       setExportingChart(null);
     }
@@ -394,6 +396,22 @@ export const ExceptionAnalytics: React.FC<ExceptionAnalyticsProps> = ({
 
   return (
     <div className="space-y-6">
+      {exportError && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-medium">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{exportError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setExportError(null)}
+            className="p-1 text-rose-500 hover:text-rose-700 rounded-lg hover:bg-rose-100 transition-colors"
+            title="Dismiss"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       {/* Exception Calculation Formula & Business Policy Guide */}
       <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3.5">
         <div className="flex items-center justify-between flex-wrap gap-2 pb-2.5 border-b border-slate-100">
@@ -409,20 +427,20 @@ export const ExceptionAnalytics: React.FC<ExceptionAnalyticsProps> = ({
             </div>
           </div>
           <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold border border-slate-200">
-            =IF(Trained&lt;&gt;1, 0, IF(AND(ILT&ge;90%, Att&ge;50%), 0, IF(OR(Rule2, Rule3), 0, 1)))
+            =IF(Trained&lt;&gt;1, 0, IF(AND(ILT&ge;90%, Att&ge;45%), 0, IF(OR(Rule2, Rule3), 0, 1)))
           </span>
         </div>
 
         {/* 3 Operational Exception Cohort Rules */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          {/* Rule 1: First Check (ILT >= 90% & Attendance >= 50%) */}
+          {/* Rule 1: First Check (ILT >= 90% & Attendance >= 45%) */}
           <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="font-bold text-slate-800 text-[11px]">1. First Check: Full Course Threshold</span>
-              <span className="text-[9px] font-mono bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold">ILT &ge; 90% &amp; Att &ge; 50%</span>
+              <span className="text-[9px] font-mono bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold">ILT &ge; 90% &amp; Att &ge; 45%</span>
             </div>
             <p className="text-[11px] text-slate-600 leading-normal">
-              Compliant (<b>0</b>) if <b>ILT Completion % &ge; 90%</b> AND <b>Beneficiary Class Attendance % &ge; 50%</b>; otherwise check <b>Rule 2</b> or <b>Rule 3</b> (else <b className="text-rose-600">1</b>)
+              Compliant (<b>0</b>) if <b>ILT Completion % &ge; 90%</b> AND <b>Beneficiary Class Attendance % &ge; 45%</b>; otherwise check <b>Rule 2</b> or <b>Rule 3</b> (else <b className="text-rose-600">1</b>)
             </p>
             <div className="text-[10px] text-slate-400 font-mono">Primary check for all Trained students before Rule 2 / Rule 3</div>
           </div>

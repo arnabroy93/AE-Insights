@@ -1066,16 +1066,69 @@ export const api = {
     filters: FilterParams;
     chartSummary?: any[];
   }): Promise<void> => {
-    const res = await fetch('/api/export/chart-excel', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+    const compactSummary = Array.isArray(payload.chartSummary)
+      ? payload.chartSummary.map((row) => {
+          const clean: Record<string, any> = {};
+          if (row && typeof row === 'object') {
+            for (const [k, v] of Object.entries(row)) {
+              if (typeof v !== 'object' || v === null) {
+                clean[k] = v;
+              }
+            }
+          }
+          return clean;
+        })
+      : undefined;
+
+    const body = JSON.stringify({
+      ...payload,
+      chartSummary: compactSummary,
     });
+
+    let res: Response | null = null;
+    let lastError: any = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        res = await fetch('/api/export/chart-excel', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body,
+        });
+        const contentType = (res.headers.get('Content-Type') || '').toLowerCase();
+        if (res.ok && contentType.includes('text/html')) {
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 1200));
+            continue;
+          }
+          throw new Error('Server was restarting during export. Please try again.');
+        }
+        if (res.status >= 502 && res.status <= 504 && attempt < 2) {
+          await new Promise((r) => setTimeout(r, 1200));
+          continue;
+        }
+        break;
+      } catch (err) {
+        lastError = err;
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 1200));
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    if (!res) {
+      throw lastError || new Error('Failed to export chart raw data to Excel');
+    }
     if (!res.ok) {
       const errMsg = await extractErrorMessage(res, 'Failed to export chart raw data to Excel');
       throw new Error(errMsg);
     }
+
     const blob = await res.blob();
+    if (blob.size === 0) {
+      throw new Error('Exported Excel file was empty');
+    }
     const disposition = res.headers.get('Content-Disposition') || '';
     const match = disposition.match(/filename="?([^"]+)"?/i);
     const safeDefault = `${payload.chartTitle.replace(/[^a-zA-Z0-9_-]+/g, '_')}_${new Date().toISOString().slice(0, 10)}.xlsx`;
@@ -1088,7 +1141,7 @@ export const api = {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 
   // Live Active Users & Browser Gmail Presence

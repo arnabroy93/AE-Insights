@@ -4352,12 +4352,12 @@ export function evaluateStudentExceptionLogic(row: {
   const EPS = 1e-9;
   const minRequiredAttendanceJoining = iltJoiningPct !== null ? Math.min(iltJoiningPct * 0.5, 0.50) : 0;
 
-  // Rule 1 (First Check): If ILT Completion % >= 90% AND Beneficiary Class Attendance % >= 50% -> Exception = 0
-  if (iltPct + EPS >= 0.90 && attendancePct + EPS >= 0.50) {
+  // Rule 1 (First Check): If ILT Completion % >= 90% AND Beneficiary Class Attendance % >= 45% -> Exception = 0
+  if (iltPct + EPS >= 0.90 && attendancePct + EPS >= 0.45) {
     return {
       isException: 0,
       isTrained: 1,
-      reason: 'Compliant (Rule 1): Meets ILT completion% >= 90% and Beneficiary Class Attendance% >= 50%'
+      reason: 'Compliant (Rule 1): Meets ILT completion% >= 90% and Beneficiary Class Attendance% >= 45%'
     };
   }
 
@@ -4384,7 +4384,7 @@ export function evaluateStudentExceptionLogic(row: {
     return {
       isException: 1,
       isTrained: 1,
-      reason: 'Exception: Running student fails Rule 1 (ILT completion% >= 90% and Beneficiary Class Attendance% >= 50%)'
+      reason: 'Exception: Running student fails Rule 1 (ILT completion% >= 90% and Beneficiary Class Attendance% >= 45%)'
     };
   }
 
@@ -4392,14 +4392,14 @@ export function evaluateStudentExceptionLogic(row: {
     return {
       isException: 1,
       isTrained: 1,
-      reason: `Exception: ${placementRaw} fails Rule 1 (ILT >= 90% & Attendance >= 50%) and Rule 2 (ILT_as_on_Joining_Date >= 70% & Attendance >= Min(ILT_as_on_Joining_Date*50%, 50%))`
+      reason: `Exception: ${placementRaw} fails Rule 1 (ILT >= 90% & Attendance >= 45%) and Rule 2 (ILT_as_on_Joining_Date >= 70% & Attendance >= Min(ILT_as_on_Joining_Date*50%, 50%))`
     };
   }
 
   return {
     isException: 1,
     isTrained: 1,
-    reason: `Exception: ${placementRaw || 'Placed'} fails Rule 1 (ILT >= 90% & Attendance >= 50%) and Rule 3 (ILT_as_on_Joining_Date >= 50% & Attendance >= Min(ILT_as_on_Joining_Date*50%, 50%))`
+    reason: `Exception: ${placementRaw || 'Placed'} fails Rule 1 (ILT >= 90% & Attendance >= 45%) and Rule 3 (ILT_as_on_Joining_Date >= 50% & Attendance >= Min(ILT_as_on_Joining_Date*50%, 50%))`
   };
 }
 
@@ -6994,7 +6994,8 @@ export async function exportChartRawDataWorkbook(req: ChartRawExportRequest): Pr
 
       if (chartEntitySet.size > 0) {
         let rowEntity = '';
-        if (chartType === 'center') rowEntity = String(r.center_code || 'Unknown').trim().toLowerCase();
+        if (chartType === 'rm') rowEntity = effectiveRm.trim().toLowerCase();
+        else if (chartType === 'center') rowEntity = String(r.center_code || 'Unknown').trim().toLowerCase();
         else if (chartType === 'program') rowEntity = String(r.program_name || 'Unknown').trim().toLowerCase();
         else if (chartType === 'trainer') {
           rowEntity = (r.assigned_trainers ? String(r.assigned_trainers).split(',')[0].trim() : 'Unassigned').toLowerCase();
@@ -7009,8 +7010,10 @@ export async function exportChartRawDataWorkbook(req: ChartRawExportRequest): Pr
     if (chartEntitySet.size > 0 && chartScopedRows.length > 0 && chartScopedRows.length < allEnrichedRows.length) {
       const wsScoped = XLSX.utils.json_to_sheet(chartScopedRows);
       XLSX.utils.book_append_sheet(wb, wsScoped, 'Chart_Raw_Data');
-      const wsAll = XLSX.utils.json_to_sheet(allEnrichedRows);
-      XLSX.utils.book_append_sheet(wb, wsAll, 'All_Filtered_Raw_Data');
+      if (allEnrichedRows.length <= 2500) {
+        const wsAll = XLSX.utils.json_to_sheet(allEnrichedRows);
+        XLSX.utils.book_append_sheet(wb, wsAll, 'All_Filtered_Raw_Data');
+      }
     } else {
       const wsAll = XLSX.utils.json_to_sheet(
         allEnrichedRows.length > 0 ? allEnrichedRows : [{ Note: 'No matching raw records for current filters' }]
@@ -7114,7 +7117,8 @@ export async function exportChartRawDataWorkbook(req: ChartRawExportRequest): Pr
 
       if (chartEntitySet.size > 0) {
         let entityVal = '';
-        if (chartType === 'center') entityVal = String(row.center_code || 'Unknown').trim().toLowerCase();
+        if (chartType === 'rm') entityVal = effectiveRm.trim().toLowerCase();
+        else if (chartType === 'center') entityVal = String(row.center_code || 'Unknown').trim().toLowerCase();
         else if (chartType === 'program') entityVal = String(row.program_name || 'Unknown').trim().toLowerCase();
         if (chartEntitySet.has(entityVal)) {
           scopedBatchRows.push(batchRecord);
@@ -7126,8 +7130,10 @@ export async function exportChartRawDataWorkbook(req: ChartRawExportRequest): Pr
     if (chartEntitySet.size > 0 && scopedBatchRows.length > 0 && scopedBatchRows.length < allBatchRows.length) {
       const wsScoped = XLSX.utils.json_to_sheet(scopedBatchRows);
       XLSX.utils.book_append_sheet(wb, wsScoped, 'Chart_Batches_Raw_Data');
-      const wsAll = XLSX.utils.json_to_sheet(allBatchRows);
-      XLSX.utils.book_append_sheet(wb, wsAll, 'All_Batches_Raw_Data');
+      if (allBatchRows.length <= 2500) {
+        const wsAll = XLSX.utils.json_to_sheet(allBatchRows);
+        XLSX.utils.book_append_sheet(wb, wsAll, 'All_Batches_Raw_Data');
+      }
     } else {
       const wsAll = XLSX.utils.json_to_sheet(
         allBatchRows.length > 0 ? allBatchRows : [{ Note: 'No matching batches for current filters' }]
@@ -7406,7 +7412,9 @@ export async function exportChartRawDataWorkbook(req: ChartRawExportRequest): Pr
 
     if (chartEntitySet.size > 0 && scopedRunningRows.length > 0 && scopedRunningRows.length < allRunningRows.length) {
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(scopedRunningRows), 'Chart_Running_Raw_Data');
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(allRunningRows), 'All_Running_Raw_Data');
+      if (allRunningRows.length <= 2500) {
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(allRunningRows), 'All_Running_Raw_Data');
+      }
     } else {
       XLSX.utils.book_append_sheet(
         wb,
@@ -7477,7 +7485,9 @@ export async function exportChartRawDataWorkbook(req: ChartRawExportRequest): Pr
 
     if (chartEntitySet.size > 0 && scopedClosedRows.length > 0 && scopedClosedRows.length < allClosedRows.length) {
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(scopedClosedRows), 'Chart_Closed_Raw_Data');
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(allClosedRows), 'All_Closed_Raw_Data');
+      if (allClosedRows.length <= 2500) {
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(allClosedRows), 'All_Closed_Raw_Data');
+      }
     } else {
       XLSX.utils.book_append_sheet(
         wb,
@@ -7494,7 +7504,7 @@ export async function exportChartRawDataWorkbook(req: ChartRawExportRequest): Pr
   const dateStamp = new Date().toISOString().slice(0, 10);
   const fileName = `${safeTitle || 'Chart_Raw_Data'}_${dateStamp}.xlsx`;
 
-  const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+  const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx', compression: true }) as Buffer;
   return { buffer, fileName };
 }
 
