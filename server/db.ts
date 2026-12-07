@@ -4338,19 +4338,19 @@ export function evaluateStudentExceptionLogic(row: {
   const runningAttPct = rawRunningAtt > 2.0 ? rawRunningAtt / 100 : Math.max(0, rawRunningAtt);
 
   const joiningIltCandidate = row.ilt_as_on_joining_date ?? row.ILT_as_on_Joining_Date;
-  let iltJoiningPct: number;
-  if (joiningIltCandidate !== null && joiningIltCandidate !== undefined && String(joiningIltCandidate).trim() !== '') {
+  const hasJoiningIlt =
+    joiningIltCandidate !== null &&
+    joiningIltCandidate !== undefined &&
+    String(joiningIltCandidate).trim() !== '' &&
+    !isNaN(Number(joiningIltCandidate));
+  let iltJoiningPct: number | null = null;
+  if (hasJoiningIlt) {
     const rawIltJoining = Number(joiningIltCandidate);
     iltJoiningPct = rawIltJoining > 2.0 ? rawIltJoining / 100 : Math.max(0, rawIltJoining);
-  } else if (runningAttPct > 0 && attendancePct > 0) {
-    // Derive ILT_as_on_Joining_Date from Beneficiary Class Attendance % / Running Attendance % when column is not populated
-    iltJoiningPct = attendancePct / runningAttPct;
-  } else {
-    iltJoiningPct = iltPct;
   }
 
   const EPS = 1e-9;
-  const minRequiredAttendanceJoining = Math.min(iltJoiningPct * 0.5, 0.50);
+  const minRequiredAttendanceJoining = iltJoiningPct !== null ? Math.min(iltJoiningPct * 0.5, 0.50) : 0;
 
   // Rule 1 (First Check): If ILT Completion % >= 90% AND Beneficiary Class Attendance % >= 50% -> Exception = 0
   if (iltPct + EPS >= 0.90 && attendancePct + EPS >= 0.50) {
@@ -4367,10 +4367,10 @@ export function evaluateStudentExceptionLogic(row: {
   const isSelfPlaced = placementType === 'self placed' || placementType.includes('self');
   const isCollegeCampus = placementType === 'placed by college/campus' || placementType.includes('college') || placementType.includes('campus');
 
-  const condCrd = isCrd && iltJoiningPct + EPS >= 0.70 && attendancePct + EPS >= minRequiredAttendanceJoining;
-  const condCenterLocal = isCenterLocal && iltJoiningPct + EPS >= 0.70 && attendancePct + EPS >= minRequiredAttendanceJoining;
-  const condSelfPlaced = isSelfPlaced && iltJoiningPct + EPS >= 0.50 && attendancePct + EPS >= minRequiredAttendanceJoining;
-  const condCollegeCampus = isCollegeCampus && iltJoiningPct + EPS >= 0.50 && attendancePct + EPS >= minRequiredAttendanceJoining;
+  const condCrd = isCrd && iltJoiningPct !== null && iltJoiningPct + EPS >= 0.70 && attendancePct + EPS >= minRequiredAttendanceJoining;
+  const condCenterLocal = isCenterLocal && iltJoiningPct !== null && iltJoiningPct + EPS >= 0.70 && attendancePct + EPS >= minRequiredAttendanceJoining;
+  const condSelfPlaced = isSelfPlaced && iltJoiningPct !== null && iltJoiningPct + EPS >= 0.50 && attendancePct + EPS >= minRequiredAttendanceJoining;
+  const condCollegeCampus = isCollegeCampus && iltJoiningPct !== null && iltJoiningPct + EPS >= 0.50 && attendancePct + EPS >= minRequiredAttendanceJoining;
 
   if (condCrd || condCenterLocal || condSelfPlaced || condCollegeCampus) {
     return {
@@ -6968,7 +6968,12 @@ export async function exportChartRawDataWorkbook(req: ChartRawExportRequest): Pr
           Student_Validation_Status: r.validation_status || '',
           Validation_Done_By: r.validation_done_by || '',
           ILT_Completion: r.ilt_completion,
-          ILT_as_on_Joining_Date: r.ilt_as_on_joining_date ?? r.ilt_completion,
+          ILT_as_on_Joining_Date:
+            r.ilt_as_on_joining_date !== null &&
+            r.ilt_as_on_joining_date !== undefined &&
+            String(r.ilt_as_on_joining_date).trim() !== ''
+              ? r.ilt_as_on_joining_date
+              : null,
           FM_Class_Completion: r.fm_class_completion,
           Running_Attendance: r.running_attendance,
           Beneficiary_Class_Attendance: r.beneficiary_class_attendance,
