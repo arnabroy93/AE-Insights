@@ -622,7 +622,6 @@ export default function App() {
               onSelectCenterDrilldown={(c) => setDrilldownCenter(c)}
               onSelectRecord={setSelectedRecord}
               onOpenPresenter={handleOpenPresenter}
-              onNavigateToUpload={() => setCurrentView('upload')}
             />
           )}
 

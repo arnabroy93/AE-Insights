@@ -1,17 +1,13 @@
 import React from 'react';
-import { Clock, RefreshCw } from 'lucide-react';
+import { Clock } from 'lucide-react';
 import { CORE_DASHBOARD_UPDATE_MESSAGE } from '../constants/coreDashboards';
 
 interface CoreDashboardUpdateNoticeProps {
   tabLabel: string;
-  onRetry: () => void;
-  isRetrying?: boolean;
 }
 
 export const CoreDashboardUpdateNotice: React.FC<CoreDashboardUpdateNoticeProps> = ({
   tabLabel,
-  onRetry,
-  isRetrying = false,
 }) => {
   return (
     <div className="min-h-[60vh] flex items-center justify-center p-4">
@@ -27,18 +23,6 @@ export const CoreDashboardUpdateNotice: React.FC<CoreDashboardUpdateNoticeProps>
           <h2 className="text-lg font-bold text-slate-900 leading-snug">
             {CORE_DASHBOARD_UPDATE_MESSAGE}
           </h2>
-        </div>
-
-        <div className="pt-2">
-          <button
-            type="button"
-            onClick={onRetry}
-            disabled={isRetrying}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#008C95] hover:bg-[#00747C] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRetrying ? 'animate-spin' : ''}`} />
-            <span>{isRetrying ? 'Checking...' : 'Check Availability'}</span>
-          </button>
         </div>
       </div>
     </div>

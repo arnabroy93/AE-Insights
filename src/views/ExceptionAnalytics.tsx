@@ -48,7 +48,6 @@ interface ExceptionAnalyticsProps {
   onSelectCenterDrilldown?: (center: string) => void;
   onSelectRecord?: (record: SourceRow) => void;
   onOpenPresenter?: (charts?: any[], startIndex?: number) => void;
-  onNavigateToUpload?: () => void;
 }
 
 const renderRotatedTick = (props: any) => {
@@ -84,7 +83,6 @@ export const ExceptionAnalytics: React.FC<ExceptionAnalyticsProps> = ({
   onSelectCenterDrilldown,
   onSelectRecord,
   onOpenPresenter,
-  onNavigateToUpload,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [activeChartTab, setActiveChartTab] = useState<'all' | 'rm' | 'center' | 'program' | 'trainer'>('all');
@@ -488,16 +486,6 @@ export const ExceptionAnalytics: React.FC<ExceptionAnalyticsProps> = ({
               </p>
             </div>
           </div>
-
-          {onNavigateToUpload && (
-            <button
-              onClick={onNavigateToUpload}
-              className="px-3 py-1.5 bg-[#008C95] hover:bg-[#00747C] text-white font-semibold rounded-lg text-xs transition-colors shrink-0 cursor-pointer shadow-2xs flex items-center gap-1.5"
-            >
-              <span>Upload Exception Files</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          )}
         </div>
       </div>
 
