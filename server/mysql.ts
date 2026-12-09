@@ -367,6 +367,7 @@ export async function initMysqlTables(pool?: Pool): Promise<{ success: boolean; 
       batch_delay_threshold_days INT NOT NULL DEFAULT 0,
       dropout_alert_threshold DOUBLE NOT NULL DEFAULT 0.15,
       enable_faculty_deployment_index TINYINT(1) NOT NULL DEFAULT 1,
+      dashboard_maintenance_tabs TEXT NULL,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
@@ -510,6 +511,12 @@ export async function initMysqlTables(pool?: Pool): Promise<{ success: boolean; 
 
   try {
     await targetPool.query(`ALTER TABLE raw_records ADD COLUMN ilt_as_on_joining_date DOUBLE NULL AFTER ilt_completion;`);
+  } catch (e) {
+    // Ignore if column already exists
+  }
+
+  try {
+    await targetPool.query(`ALTER TABLE operational_settings ADD COLUMN dashboard_maintenance_tabs TEXT NULL;`);
   } catch (e) {
     // Ignore if column already exists
   }

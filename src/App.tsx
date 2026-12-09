@@ -24,6 +24,7 @@ import {
   CalendarDays,
   Activity,
   Share2,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { Header } from './components/Header';
 import { GlobalFilterBar } from './components/GlobalFilterBar';
@@ -31,6 +32,7 @@ import { RecordDetailModal } from './components/RecordDetailModal';
 import { DrilldownModal } from './components/DrilldownModal';
 import { MeetingPresenterModal, PresentableChartItem } from './components/MeetingPresenterModal';
 import { ClearDataModal } from './components/ClearDataModal';
+import { CoreDashboardUpdateNotice } from './components/CoreDashboardUpdateNotice';
 
 // Views
 import { ExecutiveOverview } from './views/ExecutiveOverview';
@@ -55,6 +57,7 @@ import { ReportsCenter } from './views/ReportsCenter';
 import { DataQualityView } from './views/DataQualityView';
 import { UploadHistoryView } from './views/UploadHistoryView';
 import { SettingsView } from './views/SettingsView';
+import { DashboardControlsView } from './views/DashboardControlsView';
 import { AdminPortalView } from './views/AdminPortalView';
 import { ChallengesView } from './views/ChallengesView';
 import { LinkedinProgressView } from './views/LinkedinProgressView';
@@ -62,6 +65,7 @@ import { HiringConcernsView } from './views/HiringConcernsView';
 import { UserGuideView } from './views/UserGuideView';
 
 import { api } from './api';
+import { CORE_DASHBOARD_TABS, CORE_DASHBOARD_TAB_IDS } from './constants/coreDashboards';
 import {
   FilterParams,
   FilterOptions,
@@ -72,6 +76,7 @@ import {
   RunningBatchAnalyticsData,
   ClosedBatchAnalyticsData,
   ChallengeRecord,
+  OperationalSettings,
 } from './types';
 
 export default function App() {
@@ -104,7 +109,7 @@ export default function App() {
       if (isAdmin) {
         setCurrentRole('Admin');
         setCurrentView((prev) =>
-          ['explorer', 'upload', 'hiring_concerns', 'challenges', 'quality', 'history', 'settings', 'user_guide'].includes(prev) ? prev : 'explorer'
+          ['explorer', 'upload', 'hiring_concerns', 'challenges', 'quality', 'history', 'dashboard_controls', 'settings', 'user_guide'].includes(prev) ? prev : 'explorer'
         );
       } else {
         setCurrentView((prev) =>
@@ -160,6 +165,8 @@ export default function App() {
 
   const [loading, setLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [portalSettings, setPortalSettings] = useState<OperationalSettings | null>(null);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
 
   // Google Meet Presentation Focus Mode state
   const [meetingPresenterState, setMeetingPresenterState] = useState<{
@@ -246,15 +253,39 @@ export default function App() {
     }
   };
 
-  // Load filter options on mount
+  const loadPortalSettings = async (): Promise<OperationalSettings | null> => {
+    try {
+      const s = await api.getSettings();
+      setPortalSettings(s);
+      setSettingsLoaded(true);
+      return s;
+    } catch {
+      setSettingsLoaded(true);
+      return portalSettings;
+    }
+  };
+
+  // Load filter options and portal settings on mount + sync settings on window focus
   useEffect(() => {
     loadFilterOptions();
+    loadPortalSettings();
+
+    const handleFocus = () => {
+      loadPortalSettings();
+    };
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
   }, []);
 
-  // Reload active view data when filters or view changes
+  const isCurrentCoreTabPaused =
+    !isAdminPortal &&
+    CORE_DASHBOARD_TAB_IDS.has(currentView) &&
+    Boolean(portalSettings?.dashboardMaintenanceTabs?.[currentView]);
+
+  // Reload active view data when filters, view, or maintenance toggle state changes
   useEffect(() => {
     loadViewData();
-  }, [currentView, filters]);
+  }, [currentView, filters, isCurrentCoreTabPaused]);
 
   const loadFilterOptions = async () => {
     try {
@@ -274,6 +305,13 @@ export default function App() {
   const loadViewData = async (force: boolean = false) => {
     setLoading(true);
     try {
+      if (!isAdminPortal && CORE_DASHBOARD_TAB_IDS.has(currentView)) {
+        const latestSettings = await loadPortalSettings();
+        if (latestSettings?.dashboardMaintenanceTabs?.[currentView]) {
+          return;
+        }
+      }
+
       if (currentView === 'overview') {
         const data = await api.getExecutiveAnalytics(filters);
         setExecutiveData(data);
@@ -330,7 +368,7 @@ export default function App() {
 
   const handleRefreshData = async () => {
     setIsRefreshing(true);
-    await Promise.all([loadFilterOptions(), loadViewData(true)]);
+    await Promise.all([loadPortalSettings(), loadFilterOptions(), loadViewData(true)]);
     setIsRefreshing(false);
   };
 
@@ -375,6 +413,7 @@ export default function App() {
         { id: 'challenges', label: 'Challenges & Impact', icon: FileText, section: 'Data & Tools' },
         { id: 'quality', label: 'Data Quality', icon: ShieldCheck, section: 'Governance' },
         { id: 'history', label: 'Upload History', icon: History, section: 'Governance' },
+        { id: 'dashboard_controls', label: 'Dashboard Controls', icon: SlidersHorizontal, section: 'Governance' },
         { id: 'settings', label: 'Settings & Restore', icon: Settings2, section: 'Governance' },
         { id: 'user_guide', label: 'User Guide (PDF)', icon: BookOpen, section: 'Governance' },
       ]
@@ -523,15 +562,31 @@ export default function App() {
 
         {/* Main Analytical Canvas */}
         <main className="flex-1 p-4 sm:p-6 lg:p-7 overflow-y-auto min-w-0">
-          {currentView === 'overview' && (
-            <ExecutiveOverview
-              data={executiveData}
-              loading={loading}
-              onNavigateToView={setCurrentView}
-              onSelectCenterDrilldown={(c) => setDrilldownCenter(c)}
-              onOpenPresenter={handleOpenPresenter}
+          {!isAdminPortal && CORE_DASHBOARD_TAB_IDS.has(currentView) && !settingsLoaded ? (
+            <div className="min-h-[50vh] flex items-center justify-center">
+              <div className="animate-spin w-7 h-7 border-2 border-[#008C95] border-t-transparent rounded-full" />
+            </div>
+          ) : !isAdminPortal &&
+            CORE_DASHBOARD_TAB_IDS.has(currentView) &&
+            Boolean(portalSettings?.dashboardMaintenanceTabs?.[currentView]) ? (
+            <CoreDashboardUpdateNotice
+              tabLabel={
+                CORE_DASHBOARD_TABS.find((t) => t.id === currentView)?.label || 'Core Dashboard'
+              }
+              onRetry={handleRefreshData}
+              isRetrying={isRefreshing}
             />
-          )}
+          ) : (
+            <>
+              {currentView === 'overview' && (
+                <ExecutiveOverview
+                  data={executiveData}
+                  loading={loading}
+                  onNavigateToView={setCurrentView}
+                  onSelectCenterDrilldown={(c) => setDrilldownCenter(c)}
+                  onOpenPresenter={handleOpenPresenter}
+                />
+              )}
 
           {currentView === 'trained' && (
             <TrainedAnalytics
@@ -705,8 +760,21 @@ export default function App() {
             />
           )}
 
+          {currentView === 'dashboard_controls' && (
+            <DashboardControlsView
+              onSettingsUpdated={(updated) => setPortalSettings(updated)}
+            />
+          )}
+
           {currentView === 'settings' && (
-            <SettingsView onSettingsSaved={handleRefreshData} />
+            <SettingsView
+              onSettingsSaved={() => {
+                loadPortalSettings();
+                handleRefreshData();
+              }}
+            />
+          )}
+            </>
           )}
         </main>
       </div>

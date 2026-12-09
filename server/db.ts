@@ -161,9 +161,39 @@ export const defaultSettings: OperationalSettings = {
   batchDelayThresholdDays: 0,
   dropoutAlertThreshold: 0.15, // 15%
   enableFacultyDeploymentIndex: true,
+  dashboardMaintenanceTabs: {},
 };
 
-let currentSettings: OperationalSettings = { ...defaultSettings };
+let currentSettings: OperationalSettings = {
+  ...defaultSettings,
+  dashboardMaintenanceTabs: {},
+};
+
+function parseDashboardMaintenanceTabs(raw: any): Record<string, boolean> {
+  if (!raw) return {};
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    const out: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (v) out[String(k)] = true;
+    }
+    return out;
+  }
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const out: Record<string, boolean> = {};
+        for (const [k, v] of Object.entries(parsed)) {
+          if (v) out[String(k)] = true;
+        }
+        return out;
+      }
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
 
 let lastMysqlSyncCheckTime = 0;
 let activeSyncPromise: Promise<number> | null = null;
@@ -658,6 +688,16 @@ export async function getDb(): Promise<Database> {
 
     CREATE INDEX IF NOT EXISTS idx_challenges_sl_no ON challenges(sl_no);
     CREATE INDEX IF NOT EXISTS idx_challenges_upload_id ON challenges(upload_id);
+
+    CREATE TABLE IF NOT EXISTS operational_settings (
+      id INTEGER PRIMARY KEY,
+      attendance_threshold REAL NOT NULL DEFAULT 0.75,
+      completion_threshold REAL NOT NULL DEFAULT 0.80,
+      batch_delay_threshold_days INTEGER NOT NULL DEFAULT 0,
+      dropout_alert_threshold REAL NOT NULL DEFAULT 0.15,
+      enable_faculty_deployment_index INTEGER NOT NULL DEFAULT 1,
+      dashboard_maintenance_tabs TEXT
+    );
   `);
 
   // Ensure special_case, joining_date, and ilt_as_on_joining_date columns exist if database.sqlite was previously created on disk
@@ -675,6 +715,31 @@ export async function getDb(): Promise<Database> {
     db.run(`ALTER TABLE raw_records ADD COLUMN ilt_as_on_joining_date REAL;`);
   } catch (e) {
     // Column already exists or table was freshly created
+  }
+  try {
+    db.run(`ALTER TABLE operational_settings ADD COLUMN dashboard_maintenance_tabs TEXT;`);
+  } catch (e) {
+    // Column already exists or table was freshly created
+  }
+
+  try {
+    const sStmt = db.prepare(`SELECT * FROM operational_settings WHERE id = 1`);
+    if (sStmt.step()) {
+      const sRow = sStmt.getAsObject() as any;
+      currentSettings = {
+        attendanceThreshold: Number(sRow.attendance_threshold ?? defaultSettings.attendanceThreshold),
+        completionThreshold: Number(sRow.completion_threshold ?? defaultSettings.completionThreshold),
+        batchDelayThresholdDays: Number(sRow.batch_delay_threshold_days ?? defaultSettings.batchDelayThresholdDays),
+        dropoutAlertThreshold: Number(sRow.dropout_alert_threshold ?? defaultSettings.dropoutAlertThreshold),
+        enableFacultyDeploymentIndex: Boolean(
+          sRow.enable_faculty_deployment_index === undefined ? defaultSettings.enableFacultyDeploymentIndex : Number(sRow.enable_faculty_deployment_index) !== 0
+        ),
+        dashboardMaintenanceTabs: parseDashboardMaintenanceTabs(sRow.dashboard_maintenance_tabs),
+      };
+    }
+    sStmt.free();
+  } catch (e) {
+    // Ignore if table empty
   }
 
   const changedCount = resyncExceptionStatuses(db);
@@ -820,10 +885,150 @@ export function getSettings(): OperationalSettings {
   return currentSettings;
 }
 
-export function updateSettings(newSettings: Partial<OperationalSettings>): OperationalSettings {
-  currentSettings = { ...currentSettings, ...newSettings };
-  logAudit('arnab.roy@anudip.org', 'Admin', 'Settings Updated', `Updated thresholds: ${JSON.stringify(newSettings)}`, 'success');
+export async function getSettingsAsync(): Promise<OperationalSettings> {
+  const db = await getDb();
+
+  if (getActiveEngine() === 'mysql' || process.env.MYSQL_HOST) {
+    try {
+      const pool = await getMysqlPool();
+      if (pool) {
+        try {
+          const [rows]: any = await pool.query(`SELECT * FROM operational_settings WHERE id = 1`);
+          if (rows && rows.length > 0) {
+            const r = rows[0];
+            currentSettings = {
+              attendanceThreshold: Number(r.attendance_threshold ?? defaultSettings.attendanceThreshold),
+              completionThreshold: Number(r.completion_threshold ?? defaultSettings.completionThreshold),
+              batchDelayThresholdDays: Number(r.batch_delay_threshold_days ?? defaultSettings.batchDelayThresholdDays),
+              dropoutAlertThreshold: Number(r.dropout_alert_threshold ?? defaultSettings.dropoutAlertThreshold),
+              enableFacultyDeploymentIndex: Boolean(
+                r.enable_faculty_deployment_index === undefined ? defaultSettings.enableFacultyDeploymentIndex : Number(r.enable_faculty_deployment_index) !== 0
+              ),
+              dashboardMaintenanceTabs: parseDashboardMaintenanceTabs(r.dashboard_maintenance_tabs),
+            };
+            return currentSettings;
+          }
+        } catch (err: any) {
+          if (String(err?.message || '').toLowerCase().includes('unknown column')) {
+            await pool.query(`ALTER TABLE operational_settings ADD COLUMN dashboard_maintenance_tabs TEXT NULL;`).catch(() => {});
+          }
+        }
+      }
+    } catch {
+      // Fallback to SQLite below
+    }
+  }
+
+  try {
+    const stmt = db.prepare(`SELECT * FROM operational_settings WHERE id = 1`);
+    if (stmt.step()) {
+      const r = stmt.getAsObject() as any;
+      currentSettings = {
+        attendanceThreshold: Number(r.attendance_threshold ?? defaultSettings.attendanceThreshold),
+        completionThreshold: Number(r.completion_threshold ?? defaultSettings.completionThreshold),
+        batchDelayThresholdDays: Number(r.batch_delay_threshold_days ?? defaultSettings.batchDelayThresholdDays),
+        dropoutAlertThreshold: Number(r.dropout_alert_threshold ?? defaultSettings.dropoutAlertThreshold),
+        enableFacultyDeploymentIndex: Boolean(
+          r.enable_faculty_deployment_index === undefined ? defaultSettings.enableFacultyDeploymentIndex : Number(r.enable_faculty_deployment_index) !== 0
+        ),
+        dashboardMaintenanceTabs: parseDashboardMaintenanceTabs(r.dashboard_maintenance_tabs),
+      };
+    }
+    stmt.free();
+  } catch {
+    // Fallback to in-memory currentSettings
+  }
+
   return currentSettings;
+}
+
+export function updateSettings(newSettings: Partial<OperationalSettings>): OperationalSettings {
+  const mergedTabs =
+    newSettings.dashboardMaintenanceTabs !== undefined
+      ? parseDashboardMaintenanceTabs({
+          ...(currentSettings.dashboardMaintenanceTabs || {}),
+          ...newSettings.dashboardMaintenanceTabs,
+        })
+      : currentSettings.dashboardMaintenanceTabs || {};
+
+  currentSettings = {
+    ...currentSettings,
+    ...newSettings,
+    dashboardMaintenanceTabs: mergedTabs,
+  };
+  logAudit('arnab.roy@anudip.org', 'Admin', 'Settings Updated', `Updated settings: ${JSON.stringify(newSettings)}`, 'success');
+  return currentSettings;
+}
+
+export async function updateSettingsAsync(newSettings: Partial<OperationalSettings>): Promise<OperationalSettings> {
+  const db = await getDb();
+  const updated = updateSettings(newSettings);
+  const tabsJson = JSON.stringify(updated.dashboardMaintenanceTabs || {});
+
+  try {
+    db.run(
+      `INSERT OR REPLACE INTO operational_settings (
+        id, attendance_threshold, completion_threshold, batch_delay_threshold_days,
+        dropout_alert_threshold, enable_faculty_deployment_index, dashboard_maintenance_tabs
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        1,
+        updated.attendanceThreshold,
+        updated.completionThreshold,
+        updated.batchDelayThresholdDays,
+        updated.dropoutAlertThreshold,
+        updated.enableFacultyDeploymentIndex ? 1 : 0,
+        tabsJson,
+      ]
+    );
+    saveDbToDisk();
+  } catch (err) {
+    console.warn('SQLite operational_settings save warning:', err);
+  }
+
+  if (getActiveEngine() === 'mysql' || process.env.MYSQL_HOST) {
+    try {
+      const pool = await getMysqlPool();
+      if (pool) {
+        const upsertSql = `
+          INSERT INTO operational_settings (
+            id, attendance_threshold, completion_threshold, batch_delay_threshold_days,
+            dropout_alert_threshold, enable_faculty_deployment_index, dashboard_maintenance_tabs
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON DUPLICATE KEY UPDATE
+            attendance_threshold = VALUES(attendance_threshold),
+            completion_threshold = VALUES(completion_threshold),
+            batch_delay_threshold_days = VALUES(batch_delay_threshold_days),
+            dropout_alert_threshold = VALUES(dropout_alert_threshold),
+            enable_faculty_deployment_index = VALUES(enable_faculty_deployment_index),
+            dashboard_maintenance_tabs = VALUES(dashboard_maintenance_tabs)
+        `;
+        const upsertParams = [
+          1,
+          updated.attendanceThreshold,
+          updated.completionThreshold,
+          updated.batchDelayThresholdDays,
+          updated.dropoutAlertThreshold,
+          updated.enableFacultyDeploymentIndex ? 1 : 0,
+          tabsJson,
+        ];
+        try {
+          await pool.query(upsertSql, upsertParams);
+        } catch (err: any) {
+          if (String(err?.message || '').toLowerCase().includes('unknown column')) {
+            await pool.query(`ALTER TABLE operational_settings ADD COLUMN dashboard_maintenance_tabs TEXT NULL;`);
+            await pool.query(upsertSql, upsertParams);
+          } else {
+            throw err;
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('MySQL operational_settings save warning:', err);
+    }
+  }
+
+  return updated;
 }
 
 export function logAudit(user_email: string, user_role: string, action: string, details: string, result: 'success' | 'warning' | 'error' = 'success', upload_id?: string) {

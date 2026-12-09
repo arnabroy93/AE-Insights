@@ -40,6 +40,8 @@ import {
   MigrationResult
 } from '../types';
 
+import { CoreDashboardTogglesPanel } from '../components/CoreDashboardTogglesPanel';
+
 interface SettingsViewProps {
   onSettingsSaved: () => void;
 }
@@ -51,6 +53,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onSettingsSaved }) =
     batchDelayThresholdDays: 0,
     dropoutAlertThreshold: 0.15,
     enableFacultyDeploymentIndex: true,
+    dashboardMaintenanceTabs: {},
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -675,6 +678,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onSettingsSaved }) =
           </div>
         )}
       </div>
+
+      {/* SECTION: CORE DASHBOARDS TAB-WISE CONTROLS */}
+      <CoreDashboardTogglesPanel
+        maintenanceTabs={settings.dashboardMaintenanceTabs || {}}
+        onUpdated={(updated) => {
+          setSettings(updated);
+          onSettingsSaved();
+        }}
+      />
 
       {/* Thresholds Form */}
       <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-6 text-xs">

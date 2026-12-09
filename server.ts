@@ -22,7 +22,9 @@ import {
   getRawRecords,
   getDataQualityMetrics,
   getSettings,
+  getSettingsAsync,
   updateSettings,
+  updateSettingsAsync,
   getUploadHistory,
   getUploadHistoryAsync,
   getAuditLogs,
@@ -1532,14 +1534,20 @@ app.get('/api/audit-logs', async (req, res) => {
   }
 });
 
-// 20. Settings (Operational Thresholds)
-app.get('/api/settings', (req, res) => {
-  res.json(getSettings());
+// 20. Settings (Operational Thresholds & Dashboard Controls)
+app.get('/api/settings', async (req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    const settings = await getSettingsAsync();
+    res.json(settings);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
 });
 
-app.put('/api/settings', (req, res) => {
+app.put('/api/settings', async (req, res) => {
   try {
-    const updated = updateSettings(req.body);
+    const updated = await updateSettingsAsync(req.body || {});
     res.json(updated);
   } catch (error: any) {
     res.status(500).json({ error: error.message });

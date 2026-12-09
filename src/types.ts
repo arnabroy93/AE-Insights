@@ -93,6 +93,7 @@ export interface OperationalSettings {
   batchDelayThresholdDays: number;
   dropoutAlertThreshold: number;
   enableFacultyDeploymentIndex: boolean;
+  dashboardMaintenanceTabs?: Record<string, boolean>;
 }
 
 export interface UploadRecord {

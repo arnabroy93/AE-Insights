@@ -108,6 +108,7 @@ export interface OperationalSettings {
   batchDelayThresholdDays: number; // e.g. 0
   dropoutAlertThreshold: number; // e.g. 0.15 (15%)
   enableFacultyDeploymentIndex: boolean;
+  dashboardMaintenanceTabs?: Record<string, boolean>;
 }
 
 export interface AuditLogEntry {
