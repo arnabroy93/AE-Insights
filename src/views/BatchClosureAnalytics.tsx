@@ -328,13 +328,13 @@ export const BatchClosureAnalytics: React.FC<BatchClosureAnalyticsProps> = ({
     if (closureFilter === 'ilt_gte_120') {
       const ilt = b.ilt_pct !== undefined && b.ilt_pct !== null
         ? b.ilt_pct
-        : (b.ilt_completion != null ? (b.ilt_completion > 2 ? b.ilt_completion : b.ilt_completion * 100) : null);
+        : (b.ilt_completion != null ? (b.ilt_completion > 10 ? b.ilt_completion : b.ilt_completion * 100) : null);
       if (ilt == null || ilt < 120) return false;
     }
     if (closureFilter === 'ilt_lt_120') {
       const ilt = b.ilt_pct !== undefined && b.ilt_pct !== null
         ? b.ilt_pct
-        : (b.ilt_completion != null ? (b.ilt_completion > 2 ? b.ilt_completion : b.ilt_completion * 100) : null);
+        : (b.ilt_completion != null ? (b.ilt_completion > 10 ? b.ilt_completion : b.ilt_completion * 100) : null);
       if (ilt != null && ilt >= 120) return false;
     }
 

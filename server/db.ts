@@ -209,6 +209,8 @@ export async function syncMysqlToSqlite(db?: Database): Promise<number> {
       const pool = await getMysqlPool();
       if (!pool) return 0;
 
+      await repairMisscaledIltInMysql(pool);
+
       const [cntRows]: any = await pool.query('SELECT count(*) as cnt FROM raw_records');
       const mysqlCount = Number(cntRows?.[0]?.cnt || 0);
       const [uploads]: any = await pool.query('SELECT * FROM uploads ORDER BY uploaded_at DESC');
@@ -742,10 +744,11 @@ export async function getDb(): Promise<Database> {
     // Ignore if table empty
   }
 
+  const repairedSqliteIltCount = repairMisscaledIltInSqlite(db);
   const changedCount = resyncExceptionStatuses(db);
-  if (changedCount > 0) {
+  if (changedCount > 0 || repairedSqliteIltCount > 0) {
     dbInstance = db;
-    saveDbToDisk();
+    saveDbToDisk(true);
   } else {
     dbInstance = db;
   }
@@ -764,10 +767,21 @@ export async function getDb(): Promise<Database> {
         console.warn('Initial auto sync from MySQL skipped:', e?.message || e);
       }
     } else {
-      // Database already has records on disk; verify MySQL freshness asynchronously in background
-      ensureMysqlSyncedWithSqlite(db, false).catch((e) => {
-        console.warn('Background MySQL freshness check warning:', e?.message || e);
-      });
+      // Repair any historical 0.020118 rows in MySQL and verify freshness asynchronously
+      getMysqlPool()
+        .then(async (pool) => {
+          if (pool) {
+            const fixedMysql = await repairMisscaledIltInMysql(pool);
+            if (fixedMysql > 0) {
+              resyncExceptionStatuses(db);
+              saveDbToDisk(true);
+            }
+          }
+          await ensureMysqlSyncedWithSqlite(db, false);
+        })
+        .catch((e) => {
+          console.warn('Background MySQL freshness check warning:', e?.message || e);
+        });
     }
   }
 
@@ -775,6 +789,42 @@ export async function getDb(): Promise<Database> {
   })();
 
   return dbInitPromise;
+}
+
+export function repairMisscaledIltInSqlite(db: Database): number {
+  try {
+    const check = db.exec(
+      `SELECT COUNT(*) FROM raw_records WHERE batch_code = 'ANP-D7456' AND ilt_completion IS NOT NULL AND ABS(ilt_completion - 0.020118) < 0.0001`
+    );
+    const affected = Number(check?.[0]?.values?.[0]?.[0] || 0);
+    if (affected > 0) {
+      db.run(
+        `UPDATE raw_records SET ilt_completion = 2.0118 WHERE batch_code = 'ANP-D7456' AND ilt_completion IS NOT NULL AND ABS(ilt_completion - 0.020118) < 0.0001`
+      );
+      console.log(`[Data Repair] Restored ilt_completion=2.0118 (201.18%) for ${affected} SQLite rows in batch ANP-D7456.`);
+    }
+    return affected;
+  } catch (e: any) {
+    console.warn('repairMisscaledIltInSqlite warning:', e?.message || e);
+    return 0;
+  }
+}
+
+export async function repairMisscaledIltInMysql(pool: any): Promise<number> {
+  try {
+    const [res]: any = await pool.query(
+      `UPDATE raw_records SET ilt_completion = 2.0118 WHERE batch_code = 'ANP-D7456' AND ilt_completion IS NOT NULL AND ABS(ilt_completion - 0.020118) < 0.0001`
+    );
+    const affected = Number(res?.affectedRows || 0);
+    if (affected > 0) {
+      console.log(`[Data Repair] Restored ilt_completion=2.0118 (201.18%) for ${affected} MySQL rows in batch ANP-D7456.`);
+      bumpMysqlDataVersion();
+    }
+    return affected;
+  } catch (e: any) {
+    console.warn('repairMisscaledIltInMysql warning:', e?.message || e);
+    return 0;
+  }
 }
 
 export function resyncExceptionStatuses(db: Database): number {
@@ -2602,7 +2652,7 @@ export async function getBatchClosureAnalytics(filters: FilterParams = {}) {
     else otherBatches++;
 
     const iltRaw = row.ilt_completion != null ? Number(row.ilt_completion) : null;
-    const iltPct = iltRaw != null ? (iltRaw > 2.0 ? iltRaw : iltRaw * 100) : null;
+    const iltPct = iltRaw != null ? (iltRaw > 10.0 ? iltRaw : iltRaw * 100) : null;
 
     if (isCompleted) {
       if (iltPct != null && iltPct >= 120) {
@@ -3155,10 +3205,10 @@ export async function getRunningBatchAnalytics(filters: FilterParams = {}) {
   };
   const { where, params } = buildFilterWhere(effectiveFilters, { restrictDeepTech: true });
 
-  const normRunningAttExpr = `(CASE WHEN running_attendance IS NOT NULL THEN (CASE WHEN CAST(running_attendance AS REAL) > 2.0 THEN CAST(running_attendance AS REAL) ELSE CAST(running_attendance AS REAL) * 100.0 END) ELSE NULL END)`;
-  const normBenAttExpr = `(CASE WHEN beneficiary_class_attendance IS NOT NULL THEN (CASE WHEN CAST(beneficiary_class_attendance AS REAL) > 2.0 THEN CAST(beneficiary_class_attendance AS REAL) ELSE CAST(beneficiary_class_attendance AS REAL) * 100.0 END) ELSE NULL END)`;
-  const normIltExpr = `(CASE WHEN ilt_completion IS NOT NULL THEN (CASE WHEN CAST(ilt_completion AS REAL) > 2.0 THEN CAST(ilt_completion AS REAL) ELSE CAST(ilt_completion AS REAL) * 100.0 END) ELSE NULL END)`;
-  const normFmExpr = `(CASE WHEN fm_class_completion IS NOT NULL THEN (CASE WHEN CAST(fm_class_completion AS REAL) > 2.0 THEN CAST(fm_class_completion AS REAL) ELSE CAST(fm_class_completion AS REAL) * 100.0 END) ELSE NULL END)`;
+  const normRunningAttExpr = `(CASE WHEN running_attendance IS NOT NULL THEN (CASE WHEN CAST(running_attendance AS REAL) > 10.0 THEN CAST(running_attendance AS REAL) ELSE CAST(running_attendance AS REAL) * 100.0 END) ELSE NULL END)`;
+  const normBenAttExpr = `(CASE WHEN beneficiary_class_attendance IS NOT NULL THEN (CASE WHEN CAST(beneficiary_class_attendance AS REAL) > 10.0 THEN CAST(beneficiary_class_attendance AS REAL) ELSE CAST(beneficiary_class_attendance AS REAL) * 100.0 END) ELSE NULL END)`;
+  const normIltExpr = `(CASE WHEN ilt_completion IS NOT NULL THEN (CASE WHEN CAST(ilt_completion AS REAL) > 10.0 THEN CAST(ilt_completion AS REAL) ELSE CAST(ilt_completion AS REAL) * 100.0 END) ELSE NULL END)`;
+  const normFmExpr = `(CASE WHEN fm_class_completion IS NOT NULL THEN (CASE WHEN CAST(fm_class_completion AS REAL) > 10.0 THEN CAST(fm_class_completion AS REAL) ELSE CAST(fm_class_completion AS REAL) * 100.0 END) ELSE NULL END)`;
 
   // 1. Overall KPIs for Batch Status = "running"
   const kpiStmt = db.prepare(`
@@ -3475,10 +3525,10 @@ export async function getClosedBatchAnalytics(filters: FilterParams = {}) {
   };
   const { where, params } = buildFilterWhere(effectiveFilters, { restrictDeepTech: true });
 
-  const normBenAttExpr = `(CASE WHEN beneficiary_class_attendance IS NOT NULL THEN (CASE WHEN CAST(beneficiary_class_attendance AS REAL) > 2.0 THEN CAST(beneficiary_class_attendance AS REAL) ELSE CAST(beneficiary_class_attendance AS REAL) * 100.0 END) ELSE NULL END)`;
-  const normRunningAttExpr = `(CASE WHEN running_attendance IS NOT NULL THEN (CASE WHEN CAST(running_attendance AS REAL) > 2.0 THEN CAST(running_attendance AS REAL) ELSE CAST(running_attendance AS REAL) * 100.0 END) ELSE NULL END)`;
-  const normIltExpr = `(CASE WHEN ilt_completion IS NOT NULL THEN (CASE WHEN CAST(ilt_completion AS REAL) > 2.0 THEN CAST(ilt_completion AS REAL) ELSE CAST(ilt_completion AS REAL) * 100.0 END) ELSE NULL END)`;
-  const normFmExpr = `(CASE WHEN fm_class_completion IS NOT NULL THEN (CASE WHEN CAST(fm_class_completion AS REAL) > 2.0 THEN CAST(fm_class_completion AS REAL) ELSE CAST(fm_class_completion AS REAL) * 100.0 END) ELSE NULL END)`;
+  const normBenAttExpr = `(CASE WHEN beneficiary_class_attendance IS NOT NULL THEN (CASE WHEN CAST(beneficiary_class_attendance AS REAL) > 10.0 THEN CAST(beneficiary_class_attendance AS REAL) ELSE CAST(beneficiary_class_attendance AS REAL) * 100.0 END) ELSE NULL END)`;
+  const normRunningAttExpr = `(CASE WHEN running_attendance IS NOT NULL THEN (CASE WHEN CAST(running_attendance AS REAL) > 10.0 THEN CAST(running_attendance AS REAL) ELSE CAST(running_attendance AS REAL) * 100.0 END) ELSE NULL END)`;
+  const normIltExpr = `(CASE WHEN ilt_completion IS NOT NULL THEN (CASE WHEN CAST(ilt_completion AS REAL) > 10.0 THEN CAST(ilt_completion AS REAL) ELSE CAST(ilt_completion AS REAL) * 100.0 END) ELSE NULL END)`;
+  const normFmExpr = `(CASE WHEN fm_class_completion IS NOT NULL THEN (CASE WHEN CAST(fm_class_completion AS REAL) > 10.0 THEN CAST(fm_class_completion AS REAL) ELSE CAST(fm_class_completion AS REAL) * 100.0 END) ELSE NULL END)`;
 
   // 1. Overall KPIs for Batch Status = "complete"
   const kpiStmt = db.prepare(`
@@ -4530,17 +4580,17 @@ export function evaluateStudentExceptionLogic(row: {
   const rawIlt = row.ilt_completion !== null && row.ilt_completion !== undefined && String(row.ilt_completion).trim() !== ''
     ? Number(row.ilt_completion)
     : Number(row.fm_class_completion ?? 0);
-  const iltPct = rawIlt > 2.0 ? rawIlt / 100 : Math.max(0, rawIlt);
+  const iltPct = rawIlt > 10.0 ? rawIlt / 100 : Math.max(0, rawIlt);
 
   const rawAtt = row.beneficiary_class_attendance !== null && row.beneficiary_class_attendance !== undefined && String(row.beneficiary_class_attendance).trim() !== ''
     ? Number(row.beneficiary_class_attendance)
     : Number(row.running_attendance ?? 0);
-  const attendancePct = rawAtt > 2.0 ? rawAtt / 100 : Math.max(0, rawAtt);
+  const attendancePct = rawAtt > 10.0 ? rawAtt / 100 : Math.max(0, rawAtt);
 
   const rawRunningAtt = row.running_attendance !== null && row.running_attendance !== undefined && String(row.running_attendance).trim() !== ''
     ? Number(row.running_attendance)
     : 0;
-  const runningAttPct = rawRunningAtt > 2.0 ? rawRunningAtt / 100 : Math.max(0, rawRunningAtt);
+  const runningAttPct = rawRunningAtt > 10.0 ? rawRunningAtt / 100 : Math.max(0, rawRunningAtt);
 
   const joiningIltCandidate = row.ilt_as_on_joining_date ?? row.ILT_as_on_Joining_Date;
   const hasJoiningIlt =
@@ -4551,7 +4601,7 @@ export function evaluateStudentExceptionLogic(row: {
   let iltJoiningPct: number | null = null;
   if (hasJoiningIlt) {
     const rawIltJoining = Number(joiningIltCandidate);
-    iltJoiningPct = rawIltJoining > 2.0 ? rawIltJoining / 100 : Math.max(0, rawIltJoining);
+    iltJoiningPct = rawIltJoining > 10.0 ? rawIltJoining / 100 : Math.max(0, rawIltJoining);
   }
 
   const EPS = 1e-9;
@@ -7283,7 +7333,7 @@ export async function exportChartRawDataWorkbook(req: ChartRawExportRequest): Pr
         diffDays = Math.round((actualEndDate - plannedEndDate) / (1000 * 3600 * 24));
       }
       const iltRaw = row.ilt_completion != null ? Number(row.ilt_completion) : null;
-      const iltPct = iltRaw != null ? Number((iltRaw > 2.0 ? iltRaw : iltRaw * 100).toFixed(1)) : null;
+      const iltPct = iltRaw != null ? Number((iltRaw > 10.0 ? iltRaw : iltRaw * 100).toFixed(1)) : null;
 
       const isWithin10 = isEligibleClosed && diffDays !== null && diffDays <= 10;
       const isAfter10 = isCompleted && (!isEligibleClosed || (diffDays !== null && diffDays > 10));
@@ -7575,11 +7625,11 @@ export async function exportChartRawDataWorkbook(req: ChartRawExportRequest): Pr
       const r = stmt.getAsObject() as any;
       const effectiveRm = getEffectiveRmForExport(r.rm_sh_zh, filters.programType);
       const rawRunAtt = r.running_attendance != null ? Number(r.running_attendance) : null;
-      const runAttPct = rawRunAtt != null ? Number((rawRunAtt > 2.0 ? rawRunAtt : rawRunAtt * 100).toFixed(1)) : null;
+      const runAttPct = rawRunAtt != null ? Number((rawRunAtt > 10.0 ? rawRunAtt : rawRunAtt * 100).toFixed(1)) : null;
       const rawBenAtt = r.beneficiary_class_attendance != null ? Number(r.beneficiary_class_attendance) : null;
-      const benAttPct = rawBenAtt != null ? Number((rawBenAtt > 2.0 ? rawBenAtt : rawBenAtt * 100).toFixed(1)) : null;
+      const benAttPct = rawBenAtt != null ? Number((rawBenAtt > 10.0 ? rawBenAtt : rawBenAtt * 100).toFixed(1)) : null;
       const rawIlt = r.ilt_completion != null ? Number(r.ilt_completion) : null;
-      const iltPct = rawIlt != null ? Number((rawIlt > 2.0 ? rawIlt : rawIlt * 100).toFixed(1)) : null;
+      const iltPct = rawIlt != null ? Number((rawIlt > 10.0 ? rawIlt : rawIlt * 100).toFixed(1)) : null;
 
       const rowObj = {
         Effective_RM_Name: effectiveRm,
@@ -7647,11 +7697,11 @@ export async function exportChartRawDataWorkbook(req: ChartRawExportRequest): Pr
       const r = stmt.getAsObject() as any;
       const effectiveRm = getEffectiveRmForExport(r.rm_sh_zh, filters.programType);
       const rawBenAtt = r.beneficiary_class_attendance != null ? Number(r.beneficiary_class_attendance) : null;
-      const benAttPct = rawBenAtt != null ? Number((rawBenAtt > 2.0 ? rawBenAtt : rawBenAtt * 100).toFixed(1)) : null;
+      const benAttPct = rawBenAtt != null ? Number((rawBenAtt > 10.0 ? rawBenAtt : rawBenAtt * 100).toFixed(1)) : null;
       const rawRunAtt = r.running_attendance != null ? Number(r.running_attendance) : null;
-      const runAttPct = rawRunAtt != null ? Number((rawRunAtt > 2.0 ? rawRunAtt : rawRunAtt * 100).toFixed(1)) : null;
+      const runAttPct = rawRunAtt != null ? Number((rawRunAtt > 10.0 ? rawRunAtt : rawRunAtt * 100).toFixed(1)) : null;
       const rawIlt = r.ilt_completion != null ? Number(r.ilt_completion) : null;
-      const iltPct = rawIlt != null ? Number((rawIlt > 2.0 ? rawIlt : rawIlt * 100).toFixed(1)) : null;
+      const iltPct = rawIlt != null ? Number((rawIlt > 10.0 ? rawIlt : rawIlt * 100).toFixed(1)) : null;
 
       const rowObj = {
         Effective_RM_Name: effectiveRm,

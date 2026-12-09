@@ -347,9 +347,10 @@ export function parsePercentageDecimal(val: any): number | null {
   
   if (typeof val === 'number') {
     if (isNaN(val)) return null;
-    // Numbers <= 2.0 (e.g. 0.85 = 85%, 1.0 = 100%, 1.0496 = 104.96%) are already in decimal ratio format.
-    // Only numbers > 2.0 (e.g. 50, 75, 90, 100 entered as whole numbers) are divided by 100.
-    if (val > 2.0) return val / 100;
+    // Unformatted bare numbers <= 10.0 (e.g. 0.85 = 85%, 1.0 = 100%, 2.0118 = 201.18%) are already decimal ratios.
+    // Numbers > 10.0 without '%' (e.g. 45, 75, 90, 100 entered as whole numbers) are divided by 100.
+    // Excel '%' formatted cells are converted to explicit '<value>%' strings before reaching here.
+    if (val > 10.0) return val / 100;
     return Math.max(0, val);
   }
 
@@ -363,7 +364,7 @@ export function parsePercentageDecimal(val: any): number | null {
 
   const num = parseFloat(str);
   if (isNaN(num)) return null;
-  if (num > 2.0) return num / 100;
+  if (num > 10.0) return num / 100;
   return Math.max(0, num);
 }
 
@@ -428,17 +429,17 @@ export function evaluateStudentExceptionLogic(row: {
   const rawIlt = row.ilt_completion !== null && row.ilt_completion !== undefined && String(row.ilt_completion).trim() !== ''
     ? Number(row.ilt_completion)
     : Number(row.fm_class_completion ?? 0);
-  const iltPct = rawIlt > 2.0 ? rawIlt / 100 : Math.max(0, rawIlt);
+  const iltPct = rawIlt > 10.0 ? rawIlt / 100 : Math.max(0, rawIlt);
 
   const rawAtt = row.beneficiary_class_attendance !== null && row.beneficiary_class_attendance !== undefined && String(row.beneficiary_class_attendance).trim() !== ''
     ? Number(row.beneficiary_class_attendance)
     : Number(row.running_attendance ?? 0);
-  const attendancePct = rawAtt > 2.0 ? rawAtt / 100 : Math.max(0, rawAtt);
+  const attendancePct = rawAtt > 10.0 ? rawAtt / 100 : Math.max(0, rawAtt);
 
   const rawRunningAtt = row.running_attendance !== null && row.running_attendance !== undefined && String(row.running_attendance).trim() !== ''
     ? Number(row.running_attendance)
     : 0;
-  const runningAttPct = rawRunningAtt > 2.0 ? rawRunningAtt / 100 : Math.max(0, rawRunningAtt);
+  const runningAttPct = rawRunningAtt > 10.0 ? rawRunningAtt / 100 : Math.max(0, rawRunningAtt);
 
   const joiningIltCandidate = row.ilt_as_on_joining_date ?? row.ILT_as_on_Joining_Date;
   const hasJoiningIlt =
@@ -449,7 +450,7 @@ export function evaluateStudentExceptionLogic(row: {
   let iltJoiningPct: number | null = null;
   if (hasJoiningIlt) {
     const rawIltJoining = Number(joiningIltCandidate);
-    iltJoiningPct = rawIltJoining > 2.0 ? rawIltJoining / 100 : Math.max(0, rawIltJoining);
+    iltJoiningPct = rawIltJoining > 10.0 ? rawIltJoining / 100 : Math.max(0, rawIltJoining);
   }
 
   const EPS = 1e-9;
@@ -541,6 +542,31 @@ function extractHeadersAndRows(rawJson: any[][]): { headers: string[]; dataRows:
   return { headers, dataRows };
 }
 
+function sheetToJsonPreservingPercents(ws: XLSX.WorkSheet): any[][] {
+  const rawJson: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  if (!ws || !ws['!ref'] || !rawJson || rawJson.length === 0) return rawJson;
+  const range = XLSX.utils.decode_range(ws['!ref']);
+  for (let i = 0; i < rawJson.length; i++) {
+    const row = rawJson[i];
+    if (!row || row.length === 0) continue;
+    const r = range.s.r + i;
+    for (let j = 0; j < row.length; j++) {
+      if (typeof row[j] !== 'number') continue;
+      const addr = XLSX.utils.encode_cell({ r, c: range.s.c + j });
+      const cell = ws[addr];
+      if (
+        cell &&
+        cell.t === 'n' &&
+        typeof cell.v === 'number' &&
+        (String(cell.z || '').includes('%') || String(cell.w || '').includes('%'))
+      ) {
+        row[j] = `${Number((cell.v * 100).toPrecision(12))}%`;
+      }
+    }
+  }
+  return rawJson;
+}
+
 export function parseAndAnalyzeWorkbook(buffer: Buffer, originalFilename: string): FileAnalysisResult {
   const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true, raw: false });
   const sheetNames = workbook.SheetNames;
@@ -551,13 +577,13 @@ export function parseAndAnalyzeWorkbook(buffer: Buffer, originalFilename: string
   // Prefer "Export" sheet as specified in requirements or the first sheet with data
   let selectedSheet = sheetNames.find((s) => s.toLowerCase() === 'export') || sheetNames[0];
   let worksheet = workbook.Sheets[selectedSheet];
-  let rawJson: any[][] = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+  let rawJson: any[][] = sheetToJsonPreservingPercents(worksheet);
 
   // If selected sheet is empty, check other sheets
   if ((!rawJson || rawJson.length <= 1) && sheetNames.length > 1) {
     for (const name of sheetNames) {
       const ws = workbook.Sheets[name];
-      const json: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+      const json: any[][] = sheetToJsonPreservingPercents(ws);
       if (json && json.length > 1) {
         selectedSheet = name;
         worksheet = ws;
@@ -662,7 +688,7 @@ export function validateUploadedData(
   const worksheet = workbook.Sheets[sheetName] || workbook.Sheets[workbook.SheetNames[0]];
   if (!worksheet) throw new Error(`Sheet "${sheetName}" does not exist.`);
 
-  const rawJson: any[][] = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+  const rawJson: any[][] = sheetToJsonPreservingPercents(worksheet);
   const { headers, dataRows } = extractHeadersAndRows(rawJson);
 
   return validateDataMatrix(dataRows, headers, columnMapping);

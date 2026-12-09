@@ -573,8 +573,6 @@ export default function App() {
               tabLabel={
                 CORE_DASHBOARD_TABS.find((t) => t.id === currentView)?.label || 'Core Dashboard'
               }
-              onRetry={handleRefreshData}
-              isRetrying={isRefreshing}
             />
           ) : (
             <>
